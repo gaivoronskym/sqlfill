@@ -1,0 +1,56 @@
+using SqlFill.Parsing;
+
+namespace SqlFill.Core;
+
+/// <summary>Reads the input, fills in the values and collects warnings.</summary>
+public static class FillEngine
+{
+    /// <summary>Fills every query found in pasted log text.</summary>
+    public static List<FilledQuery> FillLog(string text, FillOptions options) =>
+        InputReader.ParseAll(text, options.From).Select(q => Fill(q, options)).ToList();
+
+    /// <summary>Fills SQL given on its own with a separate parameter list.</summary>
+    public static FilledQuery FillTemplate(string sql, string parameters, FillOptions options)
+    {
+        var list = ParamsParser.Parse(parameters, options.From);
+        return Fill(new ParsedQuery(sql.Trim(), list, "SQL + params"), options);
+    }
+
+    public static FilledQuery Fill(ParsedQuery query, FillOptions options)
+    {
+        var settings = new FormatSettings(options.Dialect, options.Culture, options.Lenient);
+        var warnings = new List<string>();
+
+        var formatted = query.Parameters
+            .Select(p => (Parameter: p, Value: LiteralFormatter.Format(p, settings)))
+            .ToList();
+
+        foreach (var (_, value) in formatted)
+        {
+            if (value.Warning is not null) warnings.Add(value.Warning);
+        }
+
+        var replaced = ParameterReplacer.Replace(
+            query.Sql,
+            formatted.Select(f => (f.Parameter.Name, f.Value.Literal)).ToList(),
+            options.Dialect);
+
+        foreach (var name in replaced.Unmatched)
+            warnings.Add($"{name} appears in the SQL but has no value; it was left as is.");
+        if (replaced.PositionalMismatch is not null)
+            warnings.Add(replaced.PositionalMismatch);
+
+        var filledParameters = formatted
+            .Select(f => new FilledParameter(
+                f.Parameter,
+                f.Value.Literal,
+                f.Value.TypeDescription,
+                replaced.UsedKeys.Contains(ParameterReplacer.Key(f.Parameter.Name))))
+            .ToList();
+
+        foreach (var unused in filledParameters.Where(p => !p.Used))
+            warnings.Add($"{unused.Parameter.Name} is not used in the SQL.");
+
+        return new FilledQuery(replaced.Sql, query.Source, filledParameters, warnings);
+    }
+}
