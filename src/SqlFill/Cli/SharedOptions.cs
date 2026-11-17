@@ -10,12 +10,12 @@ namespace SqlFill.Cli;
 /// </summary>
 public sealed class SharedOptions
 {
-    private readonly ISqlDialectProvider _dialects;
-    private readonly IInputFormatParser _formats;
-    private readonly ICultureResolver _cultures;
-    private readonly ITerminalFactory _terminals;
+    private readonly IDialectCatalog _dialects;
+    private readonly IInputFormats _formats;
+    private readonly ICultures _cultures;
+    private readonly ITerminals _terminals;
 
-    public SharedOptions(ISqlDialectProvider dialects, IInputFormatParser formats, ICultureResolver cultures, ITerminalFactory terminals)
+    public SharedOptions(IDialectCatalog dialects, IInputFormats formats, ICultures cultures, ITerminals terminals)
     {
         _dialects = dialects;
         _formats = formats;
@@ -81,26 +81,26 @@ public sealed class SharedOptions
         ColorMode mode;
         try
         {
-            mode = _terminals.ParseColorMode(result.GetValue(Color) ?? configColor);
+            mode = _terminals.ModeNamed(result.GetValue(Color) ?? configColor);
         }
         catch (FillException)
         {
             mode = ColorMode.Auto;
         }
 
-        return _terminals.Create(mode);
+        return _terminals.For(mode);
     }
 
     public FillOptions Resolve(ParseResult result, UserConfig config)
     {
-        _terminals.ParseColorMode(result.GetValue(Color) ?? config.Color);
+        _terminals.ModeNamed(result.GetValue(Color) ?? config.Color);
 
         string? culture = result.GetValue(Culture) ?? config.Culture;
         return new FillOptions
         {
-            Dialect = _dialects.Get(result.GetValue(Dialect) ?? config.Dialect ?? _dialects.Default.Name),
-            From = _formats.Parse(result.GetValue(From) ?? config.From ?? "auto"),
-            Culture = culture is null ? null : _cultures.Get(culture),
+            Dialect = _dialects.Named(result.GetValue(Dialect) ?? config.Dialect ?? _dialects.Default.Name),
+            From = _formats.Named(result.GetValue(From) ?? config.From ?? "auto"),
+            Culture = culture is null ? null : _cultures.Named(culture),
             Lenient = Flag(result, Lenient, config.Lenient),
             Declare = Flag(result, Declare, config.Declare),
             Reformat = Flag(result, Reformat, config.Reformat),

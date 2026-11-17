@@ -19,35 +19,36 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ISqlDialect, MySqlDialect>();
         services.AddSingleton<ISqlDialect, SqliteDialect>();
         services.AddSingleton<ISqlDialect, OracleDialect>();
-        services.AddSingleton<ISqlDialectProvider, SqlDialectProvider>();
+        services.AddSingleton<IDialectCatalog, DialectCatalog>();
 
-        // Text helpers used by the parsers.
-        services.AddSingleton<ILogRecordSplitter, LogRecordSplitter>();
-        services.AddSingleton<ISqlTextCleaner, SqlTextCleaner>();
-        services.AddSingleton<ISqlListSplitter, SqlListSplitter>();
-        services.AddSingleton<IDbTypeResolver, DbTypeResolver>();
+        // Text helpers used by the log formats.
+        services.AddSingleton<ILogRecords, LogRecords>();
+        services.AddSingleton<ILogPrefix, LogPrefix>();
+        services.AddSingleton<IIndentation, Indentation>();
+        services.AddSingleton<ISqlArguments, SqlArguments>();
+        services.AddSingleton<IDbTypeNames, DbTypeNames>();
 
-        // One parser per log format. To support another ORM, add its class here.
-        services.AddLogParser<NHibernateLogParser>(readsParameterLists: true);
-        services.AddLogParser<EfCoreLogParser>(readsParameterLists: true);
-        services.AddLogParser<SpExecuteSqlLogParser>(readsParameterLists: false);
-        services.AddSingleton<IParameterListParser, LiteralParamsParser>();
-        services.AddSingleton<ILogReader, LogReader>();
-        services.AddSingleton<IParameterListReader, ParameterListReader>();
-        services.AddSingleton<IInputFormatParser, InputFormatParser>();
+        // One class per log format. To support another ORM, add its class here.
+        services.AddLogFormat<NHibernateLog>(readsParameterLists: true);
+        services.AddLogFormat<EfCoreLog>(readsParameterLists: true);
+        services.AddLogFormat<SpExecuteSqlCall>(readsParameterLists: false);
+        services.AddSingleton<IParameterNotation, SqlLiteralNotation>();
+        services.AddSingleton<ILogFormats, KnownLogFormats>();
+        services.AddSingleton<IParameterNotations, KnownParameterNotations>();
+        services.AddSingleton<IInputFormats, InputFormats>();
 
         // Filling.
-        services.AddSingleton<ISqlLexer, SqlLexer>();
-        services.AddSingleton<ILiteralFormatter, LiteralFormatter>();
-        services.AddSingleton<IParameterReplacer, ParameterReplacer>();
-        services.AddSingleton<ISqlFiller, SqlFiller>();
+        services.AddSingleton<ISqlTokens, SqlTokens>();
+        services.AddSingleton<ISqlLiterals, SqlLiterals>();
+        services.AddSingleton<IPlaceholders, Placeholders>();
+        services.AddSingleton<IFilledQueries, FilledQueries>();
 
-        // Output. Formatters are tried in this order; the basic layout is the fallback for everything.
-        services.AddSingleton<ISqlFormatter, ScriptDomSqlFormatter>();
-        services.AddSingleton<BasicSqlFormatter>();
-        services.AddSingleton<ISqlReformatter, SqlReformatter>();
+        // Output. Layouts are tried in this order; the basic layout is the fallback for everything.
+        services.AddSingleton<ISqlLayout, ScriptDomLayout>();
+        services.AddSingleton<BasicLayout>();
+        services.AddSingleton<ILayouts, PreferredLayout>();
         services.AddSingleton<ISqlKeywords, SqlKeywords>();
-        services.AddSingleton<ISqlHighlighter, AnsiSqlHighlighter>();
+        services.AddSingleton<ISqlColours, AnsiColours>();
 
         return services;
     }
@@ -55,14 +56,14 @@ public static class ServiceCollectionExtensions
     /// <summary>The command-line interface: terminal, clipboard, settings, --exec, watch and the commands.</summary>
     public static IServiceCollection AddSqlFillCli(this IServiceCollection services)
     {
-        services.AddSingleton<ITerminalFactory, TerminalFactory>();
-        services.AddSingleton<ICultureResolver, CultureResolver>();
+        services.AddSingleton<ITerminals, Terminals>();
+        services.AddSingleton<ICultures, Cultures>();
         services.AddSingleton<IUserConfigStore, UserConfigStore>();
         services.AddSingleton<IClipboard, SystemClipboard>();
-        services.AddSingleton<IResultRenderer, ConsoleResultRenderer>();
-        services.AddSingleton<IQueryRunner, QueryRunner>();
-        services.AddSingleton<IChangingSqlDetector, ChangingSqlDetector>();
-        services.AddSingleton<ILogFollower, LogFollower>();
+        services.AddSingleton<IResultView, ConsoleView>();
+        services.AddSingleton<IDatabase, Database>();
+        services.AddSingleton<IDataChanges, DataChanges>();
+        services.AddSingleton<ILogTail, LogTail>();
         services.AddSingleton<InteractiveSession>();
 
         // Commands hold their own option objects, so each command tree gets new instances.
@@ -75,15 +76,15 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers one parser instance as an <see cref="ILogParser"/> and, if it reads them, an <see cref="IParameterListParser"/>.</summary>
-    public static IServiceCollection AddLogParser<TParser>(this IServiceCollection services, bool readsParameterLists)
-        where TParser : class, ILogParser
+    /// <summary>Registers one log format instance as an <see cref="ILogFormat"/> and, if it reads them, an <see cref="IParameterNotation"/>.</summary>
+    public static IServiceCollection AddLogFormat<TFormat>(this IServiceCollection services, bool readsParameterLists)
+        where TFormat : class, ILogFormat
     {
-        services.AddSingleton<TParser>();
-        services.AddSingleton<ILogParser>(provider => provider.GetRequiredService<TParser>());
+        services.AddSingleton<TFormat>();
+        services.AddSingleton<ILogFormat>(provider => provider.GetRequiredService<TFormat>());
         if (readsParameterLists)
         {
-            services.AddSingleton(provider => (IParameterListParser)provider.GetRequiredService<TParser>());
+            services.AddSingleton(provider => (IParameterNotation)provider.GetRequiredService<TFormat>());
         }
 
         return services;

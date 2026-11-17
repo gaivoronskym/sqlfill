@@ -10,10 +10,10 @@ public sealed record ResultSet(IReadOnlyList<string> Columns, IReadOnlyList<stri
 public sealed record RunResult(IReadOnlyList<ResultSet> Sets, int RecordsAffected);
 
 /// <summary>Runs filled SQL against a database (<c>--exec</c>), through the dialect's ADO.NET provider.</summary>
-public sealed class QueryRunner : IQueryRunner
+public sealed class Database : IDatabase
 {
     /// <summary>Reads <c>env:NAME</c> from the environment, so the connection string stays out of shell history.</summary>
-    public string ResolveConnectionString(string value)
+    public string ConnectionString(string value)
     {
         if (!value.StartsWith("env:", StringComparison.OrdinalIgnoreCase)) return value;
 
@@ -24,7 +24,7 @@ public sealed class QueryRunner : IQueryRunner
     }
 
     /// <summary>Server and database names from a connection string, for the confirmation prompt (never the password).</summary>
-    public string Describe(string connectionString)
+    public string Description(string connectionString)
     {
         try
         {
@@ -57,7 +57,7 @@ public sealed class QueryRunner : IQueryRunner
         return connection;
     }
 
-    public RunResult Run(DbConnection connection, string sql, int maxRows, int timeoutSeconds)
+    public RunResult Results(DbConnection connection, string sql, int maxRows, int timeoutSeconds)
     {
         using var command = connection.CreateCommand();
         command.CommandText = sql;

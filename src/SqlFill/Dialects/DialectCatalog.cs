@@ -3,7 +3,7 @@ using SqlFill.Core;
 namespace SqlFill.Dialects;
 
 /// <summary>Finds a registered dialect by name or alias.</summary>
-public interface ISqlDialectProvider
+public interface IDialectCatalog
 {
     /// <summary>The dialect used when none is chosen.</summary>
     ISqlDialect Default { get; }
@@ -11,16 +11,16 @@ public interface ISqlDialectProvider
     IReadOnlyList<ISqlDialect> All { get; }
 
     /// <summary>The dialect with this name or alias (any case); a <see cref="FillException"/> when there is none.</summary>
-    ISqlDialect Get(string name);
+    ISqlDialect Named(string name);
 }
 
-public sealed class SqlDialectProvider : ISqlDialectProvider
+public sealed class DialectCatalog : IDialectCatalog
 {
     public const string DefaultName = "mssql";
 
     private readonly Dictionary<string, ISqlDialect> _byName = new(StringComparer.OrdinalIgnoreCase);
 
-    public SqlDialectProvider(IEnumerable<ISqlDialect> dialects)
+    public DialectCatalog(IEnumerable<ISqlDialect> dialects)
     {
         All = dialects.ToList();
         foreach (var dialect in All)
@@ -32,14 +32,14 @@ public sealed class SqlDialectProvider : ISqlDialectProvider
             }
         }
 
-        Default = Get(DefaultName);
+        Default = Named(DefaultName);
     }
 
     public ISqlDialect Default { get; }
 
     public IReadOnlyList<ISqlDialect> All { get; }
 
-    public ISqlDialect Get(string name) =>
+    public ISqlDialect Named(string name) =>
         _byName.TryGetValue(name.Trim(), out var dialect)
             ? dialect
             : throw new FillException($"Unknown dialect '{name}'. Use one of: {string.Join(", ", All.Select(d => d.Name))}.");

@@ -6,7 +6,7 @@ using SqlFill.Dialects;
 namespace SqlFill.Cli;
 
 /// <summary>Writes results: styled on a terminal, plain SQL when piped.</summary>
-public sealed class ConsoleResultRenderer(ISqlHighlighter highlighter) : IResultRenderer
+public sealed class ConsoleView(ISqlColours colours) : IResultView
 {
     /// <summary>All queries as one plain text, ready to run: queries are separated by a blank line and end with ';'.</summary>
     public string PlainSql(IReadOnlyList<FilledQuery> queries) =>
@@ -19,7 +19,7 @@ public sealed class ConsoleResultRenderer(ISqlHighlighter highlighter) : IResult
         if (!term.StdoutIsTerminal)
         {
             string plain = PlainSql(queries);
-            Console.Out.WriteLine(term.ColorOut ? highlighter.Highlight(plain, dialect) : plain);
+            Console.Out.WriteLine(term.ColorOut ? colours.Coloured(plain, dialect) : plain);
             Console.Out.Flush();
             return;
         }
@@ -36,7 +36,7 @@ public sealed class ConsoleResultRenderer(ISqlHighlighter highlighter) : IResult
             });
 
             string sql = queries.Count > 1 ? Terminated(q.Sql) : q.Sql;
-            Console.Out.WriteLine(term.ColorOut ? highlighter.Highlight(sql, dialect) : sql);
+            Console.Out.WriteLine(term.ColorOut ? colours.Coloured(sql, dialect) : sql);
             if (i < queries.Count - 1) Console.Out.WriteLine();
         }
 

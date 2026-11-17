@@ -9,10 +9,10 @@ namespace SqlFill.Cli;
 
 /// <summary><c>sqlfill watch app.log</c>: follow a log file and print each query, filled in, as it is logged.</summary>
 public sealed class WatchCommand(
-    ISqlFiller filler,
-    ILogReader logReader,
-    ILogFollower follower,
-    ISqlHighlighter highlighter,
+    IFilledQueries filled,
+    ILogFormats logFormats,
+    ILogTail tail,
+    ISqlColours colours,
     IUserConfigStore configStore) : ISubcommand
 {
     public Command Build(SharedOptions shared)
@@ -42,7 +42,7 @@ public sealed class WatchCommand(
 
                 term.Note($"Watching {path} ({options.Dialect.Name}). Press Ctrl+C to stop.");
                 int count = 0;
-                await follower.FollowAsync(path, result.GetValue(fromStart), record => count += Print(term, record, options), cancellation);
+                await tail.FollowAsync(path, result.GetValue(fromStart), record => count += Print(term, record, options), cancellation);
                 term.Note(count == 1 ? "Stopped after 1 query." : $"Stopped after {count} queries.");
                 return 0;
             }
@@ -59,12 +59,12 @@ public sealed class WatchCommand(
     /// <summary>Fills and prints the queries in one log record. Returns how many were printed.</summary>
     private int Print(Terminal term, string record, FillOptions options)
     {
-        if (logReader.Detect(record) is null) return 0;
+        if (logFormats.Matching(record) is null) return 0;
 
         IReadOnlyList<FilledQuery> queries;
         try
         {
-            queries = filler.FillLog(record, options);
+            queries = filled.FromLog(record, options);
         }
         catch (FillException ex)
         {
@@ -85,7 +85,7 @@ public sealed class WatchCommand(
 
             string sql = query.Sql.TrimEnd();
             if (!sql.EndsWith(';')) sql += ";";
-            Console.Out.WriteLine(term.ColorOut ? highlighter.Highlight(sql, options.Dialect) : sql);
+            Console.Out.WriteLine(term.ColorOut ? colours.Coloured(sql, options.Dialect) : sql);
             if (!term.StdoutIsTerminal) Console.Out.WriteLine();
             Console.Out.Flush();
 

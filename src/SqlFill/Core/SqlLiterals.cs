@@ -11,15 +11,15 @@ public sealed record FormatSettings(ISqlDialect Dialect, CultureInfo? Culture = 
 public sealed record FormattedValue(string Literal, string TypeDescription, DbType? EffectiveType, string? Warning);
 
 /// <summary>Turns a logged parameter value into a SQL literal for the chosen dialect.</summary>
-public interface ILiteralFormatter
+public interface ISqlLiterals
 {
-    FormattedValue Format(SqlParameter parameter, FormatSettings settings);
+    FormattedValue Of(SqlParameter parameter, FormatSettings settings);
 
     /// <summary>True when the text is exactly one SQL literal: a number (optionally signed), a string, NULL, TRUE or FALSE.</summary>
-    bool IsSingleLiteral(string text, ISqlDialect dialect);
+    bool IsSingle(string text, ISqlDialect dialect);
 }
 
-public sealed partial class LiteralFormatter(ISqlLexer lexer) : ILiteralFormatter
+public sealed partial class SqlLiterals(ISqlTokens sqlTokens) : ISqlLiterals
 {
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
@@ -34,7 +34,7 @@ public sealed partial class LiteralFormatter(ISqlLexer lexer) : ILiteralFormatte
         "yyyy-MM-dd",
     ];
 
-    public FormattedValue Format(SqlParameter p, FormatSettings s)
+    public FormattedValue Of(SqlParameter p, FormatSettings s)
     {
         if (p.ValueHidden)
         {
@@ -49,7 +49,7 @@ public sealed partial class LiteralFormatter(ISqlLexer lexer) : ILiteralFormatte
         {
             // Inserted as written, so it must be one value and nothing else: never extra SQL such as
             // "1; DROP TABLE Users".
-            if (p.Value is not null && !IsSingleLiteral(p.Value, s.Dialect))
+            if (p.Value is not null && !IsSingle(p.Value, s.Dialect))
             {
                 throw new FillException(
                     $"The value of {p.Name} is not a single SQL value (a number, a 'string', NULL or 0x...), " +
@@ -118,9 +118,9 @@ public sealed partial class LiteralFormatter(ISqlLexer lexer) : ILiteralFormatte
     /// <summary>
     /// True when the text is exactly one SQL literal: a number (optionally signed), a string, NULL, TRUE or FALSE.
     /// </summary>
-    public bool IsSingleLiteral(string text, ISqlDialect dialect)
+    public bool IsSingle(string text, ISqlDialect dialect)
     {
-        var tokens = lexer.Lex(text.Trim(), dialect).Where(t => t.Kind != TokenKind.Whitespace).ToList();
+        var tokens = sqlTokens.Of(text.Trim(), dialect).Where(t => t.Kind != TokenKind.Whitespace).ToList();
         return tokens switch
         {
             [{ Kind: TokenKind.String } s] => IsClosedString(s.Text),
@@ -135,7 +135,7 @@ public sealed partial class LiteralFormatter(ISqlLexer lexer) : ILiteralFormatte
 
     /// <summary>A value inserted "as written" (--lenient): kept only if it is one literal, otherwise quoted as a string.</summary>
     private string AsWritten(string value, bool wasQuoted, ISqlDialect dialect) =>
-        wasQuoted || !IsSingleLiteral(value, dialect) ? Quote(value, dialect, unicode: true) : value;
+        wasQuoted || !IsSingle(value, dialect) ? Quote(value, dialect, unicode: true) : value;
 
     /// <summary>Writes a string literal the way the dialect needs it.</summary>
     private static string Quote(string value, ISqlDialect dialect, bool unicode) => dialect.StringLiteral(value, unicode);

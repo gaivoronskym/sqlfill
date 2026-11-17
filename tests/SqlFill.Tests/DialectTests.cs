@@ -4,7 +4,7 @@ using SqlFill.Dialects;
 
 namespace SqlFill.Tests;
 
-/// <summary>Databases are separate <see cref="ISqlDialect"/> classes, found through <see cref="ISqlDialectProvider"/>.</summary>
+/// <summary>Databases are separate <see cref="ISqlDialect"/> classes, found through <see cref="IDialectCatalog"/>.</summary>
 public class DialectTests
 {
     /// <summary>A made-up database that writes booleans as 'Y'/'N' and otherwise follows standard SQL.</summary>
@@ -44,9 +44,9 @@ public class DialectTests
             .AddSingleton<ISqlDialect, YesNoDialect>()
             .BuildServiceProvider();
 
-        var options = new FillOptions { Dialect = services.GetRequiredService<ISqlDialectProvider>().Get("yesno") };
-        var query = Assert.Single(services.GetRequiredService<ISqlFiller>()
-            .FillLog("SELECT @p0, @p1;@p0 = True [Type: Boolean (0:0:0)], @p1 = 'a' [Type: String (4000:0:0)]", options));
+        var options = new FillOptions { Dialect = services.GetRequiredService<IDialectCatalog>().Named("yesno") };
+        var query = Assert.Single(services.GetRequiredService<IFilledQueries>()
+            .FromLog("SELECT @p0, @p1;@p0 = True [Type: Boolean (0:0:0)], @p1 = 'a' [Type: String (4000:0:0)]", options));
 
         // Its own boolean format, and the standard behaviour from SqlDialectBase for strings.
         Assert.Equal("SELECT 'Y', 'a'", query.Sql);
@@ -55,14 +55,14 @@ public class DialectTests
     [Fact]
     public void Two_dialects_with_the_same_name_are_refused()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => new SqlDialectProvider([new MsSqlDialect(), new MsSqlDialect()]));
+        var ex = Assert.Throws<InvalidOperationException>(() => new DialectCatalog([new MsSqlDialect(), new MsSqlDialect()]));
         Assert.Contains("'mssql'", ex.Message);
     }
 
     [Fact]
     public void Exec_explains_when_a_dialect_has_no_provider()
     {
-        var ex = Assert.Throws<FillException>(() => Fill.Get<IQueryRunner>().Connect(Fill.D("oracle"), "Data Source=x"));
+        var ex = Assert.Throws<FillException>(() => Fill.Get<IDatabase>().Connect(Fill.D("oracle"), "Data Source=x"));
         Assert.Contains("does not support oracle", ex.Message);
     }
 
@@ -78,5 +78,5 @@ public class DialectTests
     [InlineData("mysql", "SELECT `a b` FROM t", "`a b`")]
     [InlineData("sqlite", "SELECT [a b] FROM t", "[a b]")]
     public void The_lexer_follows_each_dialects_quoting_rules(string name, string sql, string quotedName) =>
-        Assert.Contains(Fill.Get<ISqlLexer>().Lex(sql, Fill.D(name)), t => t.Kind == TokenKind.QuotedIdentifier && t.Text == quotedName);
+        Assert.Contains(Fill.Get<ISqlTokens>().Of(sql, Fill.D(name)), t => t.Kind == TokenKind.QuotedIdentifier && t.Text == quotedName);
 }

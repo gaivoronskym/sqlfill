@@ -9,21 +9,20 @@ namespace SqlFill.Parsing;
 /// Reads NHibernate SQL log entries:
 /// <c>SELECT ... WHERE Name = @p0;@p0 = 'John' [Type: String (4000:0:0)], @p1 = 30 [Type: Int32 (0:0:0)]</c>.
 /// </summary>
-public sealed partial class NHibernateLogParser(ISqlTextCleaner cleaner, IDbTypeResolver types) : ILogParser, IParameterListParser
+public sealed partial class NHibernateLog(ILogPrefix prefix, IDbTypeNames dbTypes) : ILogFormat, IParameterNotation
 {
     private const string Source = "NHibernate";
 
     public InputFormat Format => InputFormat.NHibernate;
 
-    public bool CanParse(string record) => record.Contains("[Type:", StringComparison.OrdinalIgnoreCase);
+    public bool Matches(string record) => record.Contains("[Type:", StringComparison.OrdinalIgnoreCase);
 
-    public bool CanParseParameters(string text) => CanParse(text);
 
     /// <summary>Reads one record. Batched records (<c>command 0: ... command 1: ...</c>) give several queries.</summary>
-    public IReadOnlyList<ParsedQuery> ParseQueries(string text)
+    public IReadOnlyList<ParsedQuery> Queries(string text)
     {
         var commands = BatchCommand().Split(text)
-            .Where(CanParse)
+            .Where(Matches)
             .ToList();
 
         if (commands.Count == 0) commands.Add(text);
@@ -41,7 +40,7 @@ public sealed partial class NHibernateLogParser(ISqlTextCleaner cleaner, IDbType
             if (!ParameterStart().IsMatch(rest)) continue;
             if (TryParseParameterList(rest, out var parameters, out _))
             {
-                return new ParsedQuery(cleaner.StripPrefix(trimmed[..i]), parameters, Source);
+                return new ParsedQuery(prefix.Stripped(trimmed[..i]), parameters, Source);
             }
         }
 
@@ -58,7 +57,7 @@ public sealed partial class NHibernateLogParser(ISqlTextCleaner cleaner, IDbType
     }
 
     /// <summary>Reads a parameter list such as <c>@p0 = 1 [Type: Int32 (0:0:0)], @p1 = 'x' [Type: String (4000:0:0)]</c>.</summary>
-    public IReadOnlyList<SqlParameter> ParseParameters(string text)
+    public IReadOnlyList<SqlParameter> Parameters(string text)
     {
         if (!TryParseParameterList(text.Trim().TrimStart(';'), out var parameters, out var error))
             throw new FillException($"Could not read the NHibernate parameter list: {error}");
@@ -159,7 +158,7 @@ public sealed partial class NHibernateLogParser(ISqlTextCleaner cleaner, IDbType
                 Value = value,
                 WasQuoted = quoted,
                 TypeName = typeName,
-                DbType = types.Resolve(typeName),
+                DbType = dbTypes.Of(typeName),
                 Size = size,
                 Precision = precision,
                 Scale = scale,

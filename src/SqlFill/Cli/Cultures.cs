@@ -3,9 +3,9 @@ using SqlFill.Core;
 
 namespace SqlFill.Cli;
 
-public sealed class CultureResolver : ICultureResolver
+public sealed class Cultures : ICultures
 {
-    public CultureInfo Get(string name)
+    public CultureInfo Named(string name)
     {
         try
         {

@@ -5,13 +5,13 @@ using SqlFill.Dialects;
 namespace SqlFill.Output;
 
 /// <summary>Microsoft's own T-SQL formatter (ScriptDom), for Transact-SQL dialects.</summary>
-public sealed class ScriptDomSqlFormatter(ISqlLexer lexer) : ISqlFormatter
+public sealed class ScriptDomLayout(ISqlTokens sqlTokens) : ISqlLayout
 {
     public string DisplayName => "SQL Server formatter";
 
     public bool Supports(ISqlDialect dialect) => dialect.Syntax.TransactSql;
 
-    public bool TryFormat(string sql, ISqlDialect dialect, ICollection<string> warnings, out string formatted, out string? error)
+    public bool TryApply(string sql, ISqlDialect dialect, ICollection<string> warnings, out string formatted, out string? error)
     {
         formatted = sql;
         error = null;
@@ -34,7 +34,7 @@ public sealed class ScriptDomSqlFormatter(ISqlLexer lexer) : ISqlFormatter
         generator.GenerateScript(fragment, out string script);
         formatted = KeepDeclarationsTogether(script.Replace("\r\n", "\n").Trim());
 
-        if (lexer.Lex(sql, dialect).Any(t => t.Kind == TokenKind.Comment))
+        if (sqlTokens.Of(sql, dialect).Any(t => t.Kind == TokenKind.Comment))
             warnings.Add($"The {DisplayName} removed the comments from the SQL.");
 
         return true;

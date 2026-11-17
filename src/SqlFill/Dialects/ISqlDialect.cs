@@ -15,7 +15,7 @@ public interface ISqlDialect
     /// <summary>Other names accepted with <c>--dialect</c>, e.g. <c>sqlserver</c>.</summary>
     IReadOnlyCollection<string> Aliases { get; }
 
-    /// <summary>The syntax rules the SQL reader needs.</summary>
+    /// <summary>The syntax rules needed to read SQL in this dialect.</summary>
     SqlSyntax Syntax { get; }
 
     /// <summary>The ADO.NET provider used by <c>--exec</c>; null when running queries is not supported.</summary>

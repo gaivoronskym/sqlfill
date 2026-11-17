@@ -20,14 +20,14 @@ public class CompositionTests
         Assert.NotNull(services.GetRequiredService<CliApp>());
     }
 
-    /// <summary>A formatter that claims every dialect but can never read the SQL.</summary>
-    private sealed class BrokenFormatter : ISqlFormatter
+    /// <summary>A layout that claims every dialect but can never read the SQL.</summary>
+    private sealed class BrokenLayout : ISqlLayout
     {
         public string DisplayName => "broken formatter";
 
         public bool Supports(ISqlDialect dialect) => true;
 
-        public bool TryFormat(string sql, ISqlDialect dialect, ICollection<string> warnings, out string formatted, out string? error)
+        public bool TryApply(string sql, ISqlDialect dialect, ICollection<string> warnings, out string formatted, out string? error)
         {
             formatted = sql;
             error = "always fails";
@@ -39,13 +39,13 @@ public class CompositionTests
     public void When_a_formatter_cannot_read_the_sql_the_basic_layout_is_used_with_a_warning()
     {
         using var services = new ServiceCollection()
-            .AddSingleton<ISqlFormatter, BrokenFormatter>()
+            .AddSingleton<ISqlLayout, BrokenLayout>()
             .AddSqlFill()
             .BuildServiceProvider();
 
         var warnings = new List<string>();
-        var dialect = services.GetRequiredService<ISqlDialectProvider>().Get("postgres");
-        string sql = services.GetRequiredService<ISqlReformatter>().Format("SELECT a FROM t WHERE b = 1", dialect, warnings);
+        var dialect = services.GetRequiredService<IDialectCatalog>().Named("postgres");
+        string sql = services.GetRequiredService<ILayouts>().Apply("SELECT a FROM t WHERE b = 1", dialect, warnings);
 
         Assert.Equal("SELECT a\nFROM t\nWHERE b = 1", sql);
         Assert.Equal(["The broken formatter could not read the SQL (always fails); used the basic layout instead."], warnings);

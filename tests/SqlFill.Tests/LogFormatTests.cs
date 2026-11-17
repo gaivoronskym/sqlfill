@@ -1,6 +1,6 @@
 namespace SqlFill.Tests;
 
-public class ParserTests
+public class LogFormatTests
 {
     [Fact]
     public void NHibernate_line_with_a_log_prefix_is_filled()
@@ -31,7 +31,7 @@ public class ParserTests
     [Fact]
     public void NHibernate_batches_give_one_query_per_command()
     {
-        var queries = Fill.Filler.FillLog(
+        var queries = Fill.Queries.FromLog(
             "Batch commands:\n" +
             "command 0:INSERT INTO T (A) VALUES (@p0);@p0 = 1 [Type: Int32 (0:0:0)]\n" +
             "command 1:INSERT INTO T (A) VALUES (@p0);@p0 = 2 [Type: Int32 (0:0:0)]",
@@ -52,7 +52,7 @@ public class ParserTests
     [Fact]
     public void Several_log_lines_give_several_queries_and_other_lines_are_skipped()
     {
-        var queries = Fill.Filler.FillLog(
+        var queries = Fill.Queries.FromLog(
             "2026-11-17 10:00:01 DEBUG NHibernate.SQL - SELECT @p0;@p0 = 1 [Type: Int32 (0:0:0)]\n" +
             "2026-11-17 10:00:02 INFO  App - unrelated\n" +
             "2026-11-17 10:00:03 DEBUG NHibernate.SQL - SELECT @p0;@p0 = 2 [Type: Int32 (0:0:0)]\n",
@@ -118,20 +118,20 @@ public class ParserTests
     [Fact]
     public void Template_with_hand_written_literals_is_filled()
     {
-        var q = Fill.Filler.FillTemplate("UPDATE T SET A = @a WHERE B = @b", "@a=N'x, y', @b=NULL", Fill.Options());
+        var q = Fill.Queries.FromTemplate("UPDATE T SET A = @a WHERE B = @b", "@a=N'x, y', @b=NULL", Fill.Options());
         Assert.Equal("UPDATE T SET A = N'x, y' WHERE B = NULL", q.Sql);
     }
 
     [Fact]
     public void Template_with_an_NHibernate_parameter_list_is_filled()
     {
-        var q = Fill.Filler.FillTemplate("SELECT @p0", "@p0 = 7 [Type: Int32 (0:0:0)]", Fill.Options());
+        var q = Fill.Queries.FromTemplate("SELECT @p0", "@p0 = 7 [Type: Int32 (0:0:0)]", Fill.Options());
         Assert.Equal("SELECT 7", q.Sql);
     }
 
     [Fact]
     public void Template_rejects_sql_code_as_a_value() =>
-        Assert.Throws<FillException>(() => Fill.Filler.FillTemplate("SELECT @a", "@a=1 OR 1=1", Fill.Options()));
+        Assert.Throws<FillException>(() => Fill.Queries.FromTemplate("SELECT @a", "@a=1 OR 1=1", Fill.Options()));
 
     [Fact]
     public void Input_without_a_query_explains_what_is_supported()

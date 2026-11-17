@@ -1,6 +1,6 @@
 namespace SqlFill.Tests;
 
-public class LiteralFormatterTests
+public class SqlLiteralsTests
 {
     [Theory]
     [InlineData("'Ann'", "String", "mssql", "SELECT N'Ann'")]
@@ -115,5 +115,5 @@ public class LiteralFormatterTests
     [InlineData("'unterminated", false)]
     [InlineData("1 -- comment", false)]
     public void IsSingleLiteral_accepts_one_value_only(string text, bool expected) =>
-        Assert.Equal(expected, Fill.Get<ILiteralFormatter>().IsSingleLiteral(text, Fill.D("mssql")));
+        Assert.Equal(expected, Fill.Get<ISqlLiterals>().IsSingle(text, Fill.D("mssql")));
 }

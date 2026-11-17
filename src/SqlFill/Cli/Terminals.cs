@@ -2,9 +2,9 @@ using SqlFill.Core;
 
 namespace SqlFill.Cli;
 
-public sealed class TerminalFactory : ITerminalFactory
+public sealed class Terminals : ITerminals
 {
-    public ColorMode ParseColorMode(string? text) => text?.Trim().ToLowerInvariant() switch
+    public ColorMode ModeNamed(string? text) => text?.Trim().ToLowerInvariant() switch
     {
         null or "" or "auto" => ColorMode.Auto,
         "always" or "yes" or "on" => ColorMode.Always,
@@ -12,5 +12,5 @@ public sealed class TerminalFactory : ITerminalFactory
         _ => throw new FillException($"Unknown colour setting '{text}'. Use auto, always or never."),
     };
 
-    public Terminal Create(ColorMode mode) => new(mode);
+    public Terminal For(ColorMode mode) => new(mode);
 }

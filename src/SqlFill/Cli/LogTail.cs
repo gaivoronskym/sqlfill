@@ -7,7 +7,7 @@ namespace SqlFill.Cli;
 /// Reads new text as it is appended to a file and hands over complete log records. Copes with the file being
 /// truncated or replaced (log rotation) by starting again from its beginning.
 /// </summary>
-public sealed class LogFollower(ILogRecordSplitter splitter) : ILogFollower
+public sealed class LogTail(ILogRecords logRecords) : ILogTail
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
 
@@ -57,7 +57,7 @@ public sealed class LogFollower(ILogRecordSplitter splitter) : ILogFollower
                         partialLine = lines[^1];
                         foreach (var line in lines[..^1])
                         {
-                            if (splitter.IsRecordStart(line)) Flush();
+                            if (logRecords.StartsRecord(line)) Flush();
                             pending.Append(line).Append('\n');
                         }
                     }
@@ -65,7 +65,7 @@ public sealed class LogFollower(ILogRecordSplitter splitter) : ILogFollower
                     {
                         if (partialLine.Length > 0)
                         {
-                            if (splitter.IsRecordStart(partialLine)) Flush();
+                            if (logRecords.StartsRecord(partialLine)) Flush();
                             pending.Append(partialLine).Append('\n');
                             partialLine = "";
                         }

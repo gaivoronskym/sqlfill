@@ -36,7 +36,7 @@ public class OutputTests
     }
 
     [Fact]
-    public void Reformat_on_sql_server_uses_the_tsql_formatter()
+    public void Reformat_on_sql_server_uses_the_tsql_layout()
     {
         var q = Fill.One(Entry, reformat: true);
         Assert.Equal(
@@ -70,7 +70,7 @@ public class OutputTests
     [Fact]
     public void Basic_layout_puts_clauses_on_lines_and_indents_subqueries()
     {
-        string sql = Fill.Get<BasicSqlFormatter>().Format(
+        string sql = Fill.Get<BasicLayout>().Apply(
             "SELECT a, b FROM t INNER JOIN u ON u.id = t.id AND u.x = 1 WHERE a BETWEEN 1 AND 2 AND b IN (SELECT id FROM v WHERE k = 7) ORDER BY a",
             Fill.D("postgres"));
 
@@ -94,13 +94,13 @@ public class OutputTests
     public void Basic_layout_leaves_function_calls_and_strings_alone() =>
         Assert.Equal(
             "SELECT LEFT(name, 3), 'a  b'\nFROM t",
-            Fill.Get<BasicSqlFormatter>().Format("SELECT  LEFT(name, 3),  'a  b'  FROM t", Fill.D("postgres")));
+            Fill.Get<BasicLayout>().Apply("SELECT  LEFT(name, 3),  'a  b'  FROM t", Fill.D("postgres")));
 
     [Fact]
     public void Highlighting_only_adds_colour_codes()
     {
         const string sql = "SELECT N'x', 1 -- c\nFROM T WHERE a = @left";
-        string coloured = Fill.Get<ISqlHighlighter>().Highlight(sql, Fill.D("mssql"));
+        string coloured = Fill.Get<ISqlColours>().Coloured(sql, Fill.D("mssql"));
         string stripped = System.Text.RegularExpressions.Regex.Replace(coloured, "\u001b\\[[0-9;]*m", "");
         Assert.Equal(sql, stripped);
         Assert.Contains("\u001b[1;30;43m@left", coloured);

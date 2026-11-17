@@ -5,7 +5,7 @@ using Spectre.Console;
 namespace SqlFill.Cli;
 
 /// <summary><c>sqlfill config</c>: show and change the per-user defaults.</summary>
-public sealed class ConfigCommand(IUserConfigStore store, ITerminalFactory terminals) : ISubcommand
+public sealed class ConfigCommand(IUserConfigStore store, ITerminals terminals) : ISubcommand
 {
     public Command Build(SharedOptions shared)
     {
@@ -67,7 +67,7 @@ public sealed class ConfigCommand(IUserConfigStore store, ITerminalFactory termi
 
     private int Guard(Action<Terminal> action)
     {
-        var term = terminals.Create(ColorMode.Auto);
+        var term = terminals.For(ColorMode.Auto);
         try
         {
             action(term);

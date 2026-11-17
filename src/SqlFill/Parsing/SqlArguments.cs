@@ -2,9 +2,9 @@ using System.Text;
 
 namespace SqlFill.Parsing;
 
-public sealed class SqlListSplitter : ISqlListSplitter
+public sealed class SqlArguments : ISqlArguments
 {
-    public IReadOnlyList<string> SplitTopLevel(string text, Func<char, bool> isSeparator)
+    public IReadOnlyList<string> TopLevel(string text, Func<char, bool> isSeparator)
     {
         var parts = new List<string>();
         var current = new StringBuilder();
@@ -40,7 +40,7 @@ public sealed class SqlListSplitter : ISqlListSplitter
         return parts;
     }
 
-    public string? Unquote(string literal)
+    public string? Unquoted(string literal)
     {
         string t = literal.Trim();
         if (t.Length > 0 && (t[0] == 'N' || t[0] == 'n')) t = t[1..];

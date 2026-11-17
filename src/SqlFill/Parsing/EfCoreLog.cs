@@ -11,7 +11,7 @@ namespace SqlFill.Parsing;
 /// SELECT ... WHERE [u].[Name] = @__name_0
 /// </code>
 /// </summary>
-public sealed partial class EfCoreLogParser(ISqlTextCleaner cleaner, IDbTypeResolver types) : ILogParser, IParameterListParser
+public sealed partial class EfCoreLog(IIndentation indentation, IDbTypeNames dbTypes) : ILogFormat, IParameterNotation
 {
     private const string Source = "EF Core";
 
@@ -19,12 +19,11 @@ public sealed partial class EfCoreLogParser(ISqlTextCleaner cleaner, IDbTypeReso
 
     public InputFormat Format => InputFormat.EfCore;
 
-    public bool CanParse(string record) => record.Contains(ParametersMarker, StringComparison.OrdinalIgnoreCase);
+    public bool Matches(string record) => record.Contains(ParametersMarker, StringComparison.OrdinalIgnoreCase);
 
-    public bool CanParseParameters(string text) => CanParse(text);
 
     /// <summary>Reads one record; a record holding several commands gives several queries.</summary>
-    public IReadOnlyList<ParsedQuery> ParseQueries(string text)
+    public IReadOnlyList<ParsedQuery> Queries(string text)
     {
         var starts = CommandStart().Matches(text).Select(m => m.Index).ToList();
         if (starts.Count == 0) starts.Add(0);
@@ -34,7 +33,7 @@ public sealed partial class EfCoreLogParser(ISqlTextCleaner cleaner, IDbTypeReso
         {
             int end = i + 1 < starts.Count ? starts[i + 1] : text.Length;
             string part = text[starts[i]..end];
-            if (CanParse(part)) queries.Add(ParseCommand(part));
+            if (Matches(part)) queries.Add(ParseCommand(part));
         }
 
         if (queries.Count == 0) throw new FillException("Could not find '[Parameters=[' in the EF Core log entry.");
@@ -52,14 +51,14 @@ public sealed partial class EfCoreLogParser(ISqlTextCleaner cleaner, IDbTypeReso
         int close = text.IndexOf(']', timeout >= 0 ? timeout : pos + 1);
         if (close < 0) throw new FillException("Could not find the end of the EF Core command details ('...CommandTimeout='30']').");
 
-        string sql = cleaner.Dedent(text[(close + 1)..].TrimStart('\r', '\n')).Trim();
+        string sql = indentation.Removed(text[(close + 1)..].TrimStart('\r', '\n')).Trim();
         if (sql.Length == 0) throw new FillException("The EF Core log entry has no SQL after the command details.");
 
         return new ParsedQuery(sql, parameters, Source);
     }
 
     /// <summary>Reads a parameter list on its own, with or without the <c>[Parameters=[ ... ]]</c> wrapper.</summary>
-    public IReadOnlyList<SqlParameter> ParseParameters(string text)
+    public IReadOnlyList<SqlParameter> Parameters(string text)
     {
         int marker = text.IndexOf(ParametersMarker, StringComparison.OrdinalIgnoreCase);
         int pos = marker >= 0 ? marker + ParametersMarker.Length : 0;
@@ -175,7 +174,7 @@ public sealed partial class EfCoreLogParser(ISqlTextCleaner cleaner, IDbTypeReso
 
         return key.ToLowerInvariant() switch
         {
-            "dbtype" => p with { TypeName = value, DbType = types.Resolve(value) },
+            "dbtype" => p with { TypeName = value, DbType = dbTypes.Of(value) },
             "size" => p with { Size = number },
             "precision" => p with { Precision = (byte)Math.Clamp(number, 0, 255) },
             "scale" => p with { Scale = (byte)Math.Clamp(number, 0, 255) },

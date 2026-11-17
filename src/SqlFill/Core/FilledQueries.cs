@@ -5,34 +5,34 @@ using SqlFill.Dialects;
 namespace SqlFill.Core;
 
 /// <summary>Reads the input, fills in the values and collects warnings.</summary>
-public interface ISqlFiller
+public interface IFilledQueries
 {
     /// <summary>Fills every query found in pasted log text.</summary>
-    IReadOnlyList<FilledQuery> FillLog(string text, FillOptions options);
+    IReadOnlyList<FilledQuery> FromLog(string text, FillOptions options);
 
     /// <summary>Fills SQL given on its own with a separate parameter list.</summary>
-    FilledQuery FillTemplate(string sql, string parameters, FillOptions options);
+    FilledQuery FromTemplate(string sql, string parameters, FillOptions options);
 
-    FilledQuery Fill(ParsedQuery query, FillOptions options);
+    FilledQuery Of(ParsedQuery query, FillOptions options);
 }
 
-public sealed class SqlFiller(
-    ILogReader logReader,
-    IParameterListReader parameterReader,
-    ILiteralFormatter literalFormatter,
-    IParameterReplacer replacer,
-    ISqlReformatter reformatter) : ISqlFiller
+public sealed class FilledQueries(
+    ILogFormats logFormats,
+    IParameterNotations parameterNotations,
+    ISqlLiterals literals,
+    IPlaceholders placeholders,
+    ILayouts layouts) : IFilledQueries
 {
-    public IReadOnlyList<FilledQuery> FillLog(string text, FillOptions options) =>
-        logReader.ReadAll(text, options.From).Select(q => Fill(q, options)).ToList();
+    public IReadOnlyList<FilledQuery> FromLog(string text, FillOptions options) =>
+        logFormats.Queries(text, options.From).Select(q => Of(q, options)).ToList();
 
-    public FilledQuery FillTemplate(string sql, string parameters, FillOptions options)
+    public FilledQuery FromTemplate(string sql, string parameters, FillOptions options)
     {
-        var list = parameterReader.Read(parameters, options.From);
-        return Fill(new ParsedQuery(sql.Trim(), list, "SQL + params"), options);
+        var list = parameterNotations.Parameters(parameters, options.From);
+        return Of(new ParsedQuery(sql.Trim(), list, "SQL + params"), options);
     }
 
-    public FilledQuery Fill(ParsedQuery query, FillOptions options)
+    public FilledQuery Of(ParsedQuery query, FillOptions options)
     {
         if (options.Declare && !options.Dialect.SupportsDeclare)
         {
@@ -43,7 +43,7 @@ public sealed class SqlFiller(
         var warnings = new List<string>();
 
         var formatted = query.Parameters
-            .Select(p => (Parameter: p, Value: literalFormatter.Format(p, settings)))
+            .Select(p => (Parameter: p, Value: literals.Of(p, settings)))
             .ToList();
 
         foreach (var (_, value) in formatted)
@@ -51,13 +51,13 @@ public sealed class SqlFiller(
             if (value.Warning is not null) warnings.Add(value.Warning);
         }
 
-        var replaced = replacer.Replace(
+        var replaced = placeholders.Filled(
             query.Sql,
             formatted.Select(f => (f.Parameter.Name, f.Value.Literal)).ToList(),
             options.Dialect);
 
         string sql = options.Declare ? WithDeclarations(query, formatted, options.Dialect) : replaced.Sql;
-        if (options.Reformat) sql = reformatter.Format(sql, options.Dialect, warnings);
+        if (options.Reformat) sql = layouts.Apply(sql, options.Dialect, warnings);
 
         foreach (var name in replaced.Unmatched)
             warnings.Add($"{name} appears in the SQL but has no value; it was left as is.");
@@ -69,7 +69,7 @@ public sealed class SqlFiller(
                 f.Parameter,
                 f.Value.Literal,
                 f.Value.TypeDescription,
-                replaced.UsedKeys.Contains(replacer.Key(f.Parameter.Name))))
+                replaced.UsedKeys.Contains(placeholders.Key(f.Parameter.Name))))
             .ToList();
 
         foreach (var unused in filledParameters.Where(p => !p.Used))

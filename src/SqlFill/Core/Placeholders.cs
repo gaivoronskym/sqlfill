@@ -10,15 +10,15 @@ public sealed record ReplaceResult(
     string? PositionalMismatch);
 
 /// <summary>Puts literals in place of parameter placeholders, skipping strings, quoted names and comments.</summary>
-public interface IParameterReplacer
+public interface IPlaceholders
 {
     /// <summary>The lookup key for a parameter name: no prefix, lower case. <c>$1</c> stays as is.</summary>
     string Key(string name);
 
-    ReplaceResult Replace(string sql, IReadOnlyList<(string Name, string Literal)> values, ISqlDialect dialect);
+    ReplaceResult Filled(string sql, IReadOnlyList<(string Name, string Literal)> values, ISqlDialect dialect);
 }
 
-public sealed class ParameterReplacer(ISqlLexer lexer) : IParameterReplacer
+public sealed class Placeholders(ISqlTokens sqlTokens) : IPlaceholders
 {
     /// <summary>The lookup key for a parameter name: no prefix, lower case. <c>$1</c> stays as is.</summary>
     public string Key(string name)
@@ -28,9 +28,9 @@ public sealed class ParameterReplacer(ISqlLexer lexer) : IParameterReplacer
         return trimmed.TrimStart('@', ':').ToLowerInvariant();
     }
 
-    public ReplaceResult Replace(string sql, IReadOnlyList<(string Name, string Literal)> values, ISqlDialect dialect)
+    public ReplaceResult Filled(string sql, IReadOnlyList<(string Name, string Literal)> values, ISqlDialect dialect)
     {
-        var tokens = lexer.Lex(sql, dialect);
+        var tokens = sqlTokens.Of(sql, dialect);
 
         var named = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, literal) in values)

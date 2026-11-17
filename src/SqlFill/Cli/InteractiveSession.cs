@@ -8,7 +8,7 @@ namespace SqlFill.Cli;
 /// Runs when <c>sqlfill</c> is started in a terminal with no input: paste a log entry, get the SQL back, repeat.
 /// The SQL is copied to the clipboard only when <c>--copy</c> was given.
 /// </summary>
-public sealed class InteractiveSession(ISqlFiller filler, IResultRenderer renderer, IClipboard clipboard)
+public sealed class InteractiveSession(IFilledQueries filled, IResultView view, IClipboard clipboard)
 {
     public int Run(Terminal term, FillOptions options, bool copy)
     {
@@ -53,16 +53,16 @@ public sealed class InteractiveSession(ISqlFiller filler, IResultRenderer render
 
             try
             {
-                var results = filler.FillLog(input, options);
+                var results = filled.FromLog(input, options);
                 term.Out.WriteLine();
-                renderer.Sql(term, results, options.Dialect);
-                renderer.Warnings(term, results);
+                view.Sql(term, results, options.Dialect);
+                view.Warnings(term, results);
 
                 if (clipboardWorks)
                 {
                     try
                     {
-                        clipboard.Write(renderer.PlainSql(results));
+                        clipboard.Write(view.PlainSql(results));
                         term.Success("Copied to the clipboard.");
                     }
                     catch (FillException ex)

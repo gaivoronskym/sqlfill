@@ -15,7 +15,7 @@ public class WatchTests
         var gotThree = new TaskCompletionSource();
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
-        var follow = new LogFollower(new LogRecordSplitter()).FollowAsync(path, fromStart: false, record =>
+        var follow = new LogTail(new LogRecords()).FollowAsync(path, fromStart: false, record =>
         {
             lock (records)
             {

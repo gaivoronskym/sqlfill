@@ -6,20 +6,20 @@ namespace SqlFill.Parsing;
 /// <summary>
 /// Reads hand-written values for <c>--params</c>: <c>@p0=1, @p1=N'text', @p2=NULL</c>, separated by commas,
 /// semicolons or new lines. Each value is a SQL literal and is inserted as written (after the single-literal check).
-/// This is the fallback: it is used with <c>--from params</c>, or when no other parser recognises the list.
+/// This is the fallback: it is used with <c>--from params</c>, or when no other notation matches the list.
 /// </summary>
-public sealed partial class LiteralParamsParser(ISqlListSplitter splitter) : IParameterListParser
+public sealed partial class SqlLiteralNotation(ISqlArguments sqlArguments) : IParameterNotation
 {
     public InputFormat Format => InputFormat.Params;
 
-    /// <summary>Never claims a list by itself, so a more specific parser always gets the first chance.</summary>
-    public bool CanParseParameters(string text) => false;
+    /// <summary>Never claims a list by itself, so a more specific notation always gets the first chance.</summary>
+    public bool Matches(string text) => false;
 
-    public IReadOnlyList<SqlParameter> ParseParameters(string text)
+    public IReadOnlyList<SqlParameter> Parameters(string text)
     {
         var parameters = new List<SqlParameter>();
         int position = 0;
-        foreach (var part in splitter.SplitTopLevel(text, c => c is ',' or ';' or '\n' or '\r'))
+        foreach (var part in sqlArguments.TopLevel(text, c => c is ',' or ';' or '\n' or '\r'))
         {
             string item = part.Trim();
             if (item.Length == 0) continue;

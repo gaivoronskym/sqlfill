@@ -5,7 +5,7 @@ using SqlFill.Dialects;
 namespace SqlFill.Output;
 
 /// <summary>Colours SQL for the terminal with ANSI escape codes. Text is never wrapped or changed.</summary>
-public sealed class AnsiSqlHighlighter(ISqlLexer lexer, ISqlKeywords keywords) : ISqlHighlighter
+public sealed class AnsiColours(ISqlTokens sqlTokens, ISqlKeywords keywords) : ISqlColours
 {
     private const string Reset = "\u001b[0m";
     private const string Keyword = "\u001b[1;94m";
@@ -16,10 +16,10 @@ public sealed class AnsiSqlHighlighter(ISqlLexer lexer, ISqlKeywords keywords) :
     private const string SystemVariable = "\u001b[36m";
     private const string Name = "\u001b[37m";
 
-    public string Highlight(string sql, ISqlDialect dialect)
+    public string Coloured(string sql, ISqlDialect dialect)
     {
         var sb = new StringBuilder(sql.Length * 2);
-        foreach (var token in lexer.Lex(sql, dialect))
+        foreach (var token in sqlTokens.Of(sql, dialect))
         {
             string? colour = token.Kind switch
             {

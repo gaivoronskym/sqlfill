@@ -22,15 +22,15 @@ public readonly record struct Token(TokenKind Kind, string Text);
 /// Splits SQL into tokens, so placeholders inside string literals, quoted names and comments are never touched.
 /// Joining the token texts gives back the original SQL exactly.
 /// </summary>
-public interface ISqlLexer
+public interface ISqlTokens
 {
     /// <summary>The tokens of the SQL, read with the dialect's syntax rules.</summary>
-    IReadOnlyList<Token> Lex(string sql, ISqlDialect dialect);
+    IReadOnlyList<Token> Of(string sql, ISqlDialect dialect);
 }
 
-public sealed partial class SqlLexer : ISqlLexer
+public sealed partial class SqlTokens : ISqlTokens
 {
-    public IReadOnlyList<Token> Lex(string sql, ISqlDialect dialect)
+    public IReadOnlyList<Token> Of(string sql, ISqlDialect dialect)
     {
         var syntax = dialect.Syntax;
         var tokens = new List<Token>();

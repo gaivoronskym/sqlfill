@@ -7,7 +7,7 @@ namespace SqlFill.Cli;
 /// Looks for keywords that can change data or the database. Words inside strings, quoted names and comments
 /// are ignored. Errs on the side of asking: a REPLACE() function also counts.
 /// </summary>
-public sealed class ChangingSqlDetector(ISqlLexer lexer) : IChangingSqlDetector
+public sealed class DataChanges(ISqlTokens sqlTokens) : IDataChanges
 {
     private static readonly HashSet<string> ChangingWords = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -16,10 +16,10 @@ public sealed class ChangingSqlDetector(ISqlLexer lexer) : IChangingSqlDetector
         "DBCC", "SHUTDOWN", "KILL",
     };
 
-    public string? FindChangingKeyword(string sql, ISqlDialect dialect)
+    public string? FirstKeyword(string sql, ISqlDialect dialect)
     {
         bool sawSelect = false;
-        foreach (var token in lexer.Lex(sql, dialect))
+        foreach (var token in sqlTokens.Of(sql, dialect))
         {
             if (token.Kind != TokenKind.Word) continue;
             if (ChangingWords.Contains(token.Text)) return token.Text.ToUpperInvariant();

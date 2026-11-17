@@ -6,17 +6,17 @@ namespace SqlFill.Output;
 
 /// <summary>
 /// A simple layout that works for every dialect and only changes whitespace: each clause on its own line,
-/// ON/AND/OR indented, subqueries indented further. It is also the fallback when another formatter cannot read the SQL.
+/// ON/AND/OR indented, subqueries indented further. It is also the fallback when another layout cannot read the SQL.
 /// </summary>
-public sealed class BasicSqlFormatter(ISqlLexer lexer) : ISqlFormatter
+public sealed class BasicLayout(ISqlTokens sqlTokens) : ISqlLayout
 {
     public string DisplayName => "basic layout";
 
     public bool Supports(ISqlDialect dialect) => true;
 
-    public bool TryFormat(string sql, ISqlDialect dialect, ICollection<string> warnings, out string formatted, out string? error)
+    public bool TryApply(string sql, ISqlDialect dialect, ICollection<string> warnings, out string formatted, out string? error)
     {
-        formatted = Format(sql, dialect);
+        formatted = Apply(sql, dialect);
         error = null;
         return true;
     }
@@ -33,9 +33,9 @@ public sealed class BasicSqlFormatter(ISqlLexer lexer) : ISqlFormatter
         "IN", "AS", "VALUES", "ON", "AND", "OR", "NOT", "EXISTS", "FROM", "JOIN", "WHERE", "SELECT", "INTO", "USING", "OVER", "APPLY",
     };
 
-    public string Format(string sql, ISqlDialect dialect)
+    public string Apply(string sql, ISqlDialect dialect)
     {
-        var tokens = lexer.Lex(sql, dialect).Where(t => t.Kind != TokenKind.Whitespace).ToList();
+        var tokens = sqlTokens.Of(sql, dialect).Where(t => t.Kind != TokenKind.Whitespace).ToList();
         var sb = new StringBuilder(sql.Length + 64);
 
         // Each open bracket remembers whether it holds a subquery. A subquery is indented one level deeper

@@ -10,10 +10,10 @@ namespace SqlFill.Cli;
 /// <c>SQLFILL_CONFIG</c> can point to another file.
 /// </summary>
 public sealed class UserConfigStore(
-    ISqlDialectProvider dialects,
-    IInputFormatParser formats,
-    ICultureResolver cultures,
-    ITerminalFactory terminals) : IUserConfigStore
+    IDialectCatalog dialects,
+    IInputFormats formats,
+    ICultures cultures,
+    ITerminals terminals) : IUserConfigStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -61,13 +61,13 @@ public sealed class UserConfigStore(
         switch (key.Trim().ToLowerInvariant())
         {
             case "dialect":
-                config.Dialect = value is null ? null : dialects.Get(value).Name;
+                config.Dialect = value is null ? null : dialects.Named(value).Name;
                 break;
             case "from":
-                config.From = value is null ? null : formats.NameOf(formats.Parse(value));
+                config.From = value is null ? null : formats.NameOf(formats.Named(value));
                 break;
             case "culture":
-                config.Culture = value is null ? null : cultures.Get(value).Name;
+                config.Culture = value is null ? null : cultures.Named(value).Name;
                 break;
             case "lenient":
                 config.Lenient = value is null ? null : ParseBool(key, value);
@@ -79,7 +79,7 @@ public sealed class UserConfigStore(
                 config.Reformat = value is null ? null : ParseBool(key, value);
                 break;
             case "color":
-                config.Color = value is null ? null : terminals.ParseColorMode(value).ToString().ToLowerInvariant();
+                config.Color = value is null ? null : terminals.ModeNamed(value).ToString().ToLowerInvariant();
                 break;
             default:
                 throw new FillException($"Unknown setting '{key}'. Settings: {string.Join(", ", Keys)}.");

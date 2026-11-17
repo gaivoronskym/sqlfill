@@ -11,12 +11,12 @@ internal static class Fill
 
     public static T Get<T>() where T : notnull => Services.GetRequiredService<T>();
 
-    public static ISqlFiller Filler => Services.GetRequiredService<ISqlFiller>();
+    public static IFilledQueries Queries => Services.GetRequiredService<IFilledQueries>();
 
-    public static ISqlDialectProvider Dialects => Services.GetRequiredService<ISqlDialectProvider>();
+    public static IDialectCatalog Dialects => Services.GetRequiredService<IDialectCatalog>();
 
     /// <summary>The registered dialect with this name, e.g. "mssql".</summary>
-    public static ISqlDialect D(string name) => Dialects.Get(name);
+    public static ISqlDialect D(string name) => Dialects.Named(name);
 
     public static FillOptions Options(string dialect = "mssql") => new() { Dialect = D(dialect) };
 
@@ -37,7 +37,7 @@ internal static class Fill
             Culture = culture is null ? null : CultureInfo.GetCultureInfo(culture),
         };
 
-        return Assert.Single(Filler.FillLog(log, options));
+        return Assert.Single(Queries.FromLog(log, options));
     }
 
     /// <summary>An NHibernate log line with one parameter, filled; returns the SQL.</summary>

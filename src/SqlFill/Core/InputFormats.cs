@@ -1,16 +1,16 @@
 namespace SqlFill.Core;
 
 /// <summary>Reads the names used with <c>--from</c>.</summary>
-public interface IInputFormatParser
+public interface IInputFormats
 {
     IReadOnlyList<string> Names { get; }
 
-    InputFormat Parse(string text);
+    InputFormat Named(string text);
 
     string NameOf(InputFormat format);
 }
 
-public sealed class InputFormatParser : IInputFormatParser
+public sealed class InputFormats : IInputFormats
 {
     private static readonly Dictionary<string, InputFormat> ByName = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -29,7 +29,7 @@ public sealed class InputFormatParser : IInputFormatParser
 
     public IReadOnlyList<string> Names { get; } = ["auto", "nhibernate", "efcore", "sp_executesql", "params"];
 
-    public InputFormat Parse(string text) =>
+    public InputFormat Named(string text) =>
         ByName.TryGetValue(text.Trim(), out var format)
             ? format
             : throw new FillException($"Unknown input format '{text}'. Use one of: {string.Join(", ", Names)}.");

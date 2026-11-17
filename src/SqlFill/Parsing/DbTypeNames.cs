@@ -2,9 +2,9 @@ using System.Data;
 
 namespace SqlFill.Parsing;
 
-public sealed class DbTypeResolver : IDbTypeResolver
+public sealed class DbTypeNames : IDbTypeNames
 {
-    public DbType? Resolve(string typeName)
+    public DbType? Of(string typeName)
     {
         string name = typeName.Trim();
         int dot = name.LastIndexOf('.');

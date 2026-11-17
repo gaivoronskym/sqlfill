@@ -2,9 +2,13 @@ using System.Text.RegularExpressions;
 
 namespace SqlFill.Parsing;
 
-public sealed partial class SqlTextCleaner : ISqlTextCleaner
+/// <summary>
+/// Removes what a logger puts in front of the SQL: the NHibernate.SQL logger name, or any timestamp and level
+/// before the first SQL keyword on the first line. Then removes the indentation.
+/// </summary>
+public sealed partial class LogPrefix(IIndentation indentation) : ILogPrefix
 {
-    public string StripPrefix(string text)
+    public string Stripped(string text)
     {
         string result = text.Trim();
 
@@ -21,24 +25,7 @@ public sealed partial class SqlTextCleaner : ISqlTextCleaner
             }
         }
 
-        return Dedent(result).Trim();
-    }
-
-    public string Dedent(string text)
-    {
-        var lines = text.Replace("\r\n", "\n").Split('\n');
-        if (lines.Length < 2) return text;
-
-        int indent = lines
-            .Skip(1)
-            .Where(l => l.Trim().Length > 0)
-            .Select(l => l.Length - l.TrimStart().Length)
-            .DefaultIfEmpty(0)
-            .Min();
-
-        if (indent == 0) return string.Join('\n', lines);
-
-        return string.Join('\n', lines.Select((l, i) => i == 0 || l.Length < indent ? l.TrimStart() : l[indent..]));
+        return indentation.Removed(result).Trim();
     }
 
     [GeneratedRegex(@"NHibernate\.SQL\s*(?:-|:)?\s*")]
