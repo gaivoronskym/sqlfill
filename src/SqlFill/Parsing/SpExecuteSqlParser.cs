@@ -57,11 +57,13 @@ public static partial class SpExecuteSqlParser
         }
 
         var parameters = new List<SqlParameter>();
+        int position = next;
         foreach (var arg in args.Skip(next))
         {
+            position++;
             int eq = arg.IndexOf('=');
             if (eq < 0 || !arg.StartsWith('@'))
-                throw new FillException($"Could not read the sp_executesql argument '{arg}'. Expected @name=value.");
+                throw new FillException($"Could not read argument {position} of sp_executesql. Expected @name=value.");
 
             string name = arg[..eq].Trim();
             string value = arg[(eq + 1)..].Trim();

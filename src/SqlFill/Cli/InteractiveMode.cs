@@ -4,16 +4,20 @@ using Spectre.Console;
 namespace SqlFill.Cli;
 
 /// <summary>
-/// Runs when <c>sqlfill</c> is started in a terminal with no input: paste a log entry, get the SQL back
-/// (also copied to the clipboard), repeat.
+/// Runs when <c>sqlfill</c> is started in a terminal with no input: paste a log entry, get the SQL back, repeat.
+/// The SQL is copied to the clipboard only when <c>--copy</c> was given.
 /// </summary>
 public static class InteractiveMode
 {
-    public static int Run(Terminal term, FillOptions options)
+    public static int Run(Terminal term, FillOptions options, bool copy)
     {
+        string copyNote = copy
+            ? "The SQL is also copied to the clipboard."
+            : "[grey]Add --copy to also copy the SQL to the clipboard.[/]";
+
         term.Out.Write(new Panel(new Markup(
                 "Paste a log entry from [bold]NHibernate[/], [bold]EF Core[/] or [bold]sp_executesql[/],\n" +
-                "then press [bold]Enter[/] on an empty line. The SQL is also copied to the clipboard.\n" +
+                $"then press [bold]Enter[/] on an empty line. {copyNote}\n" +
                 "[grey]Type exit or press Ctrl+C to quit. Run sqlfill --help for all options.[/]"))
         {
             Header = new PanelHeader($" SqlFill · {Names.Display(options.Dialect)} "),
@@ -22,7 +26,7 @@ public static class InteractiveMode
             Padding = new Padding(1, 0),
         });
 
-        bool clipboardWorks = true;
+        bool clipboardWorks = copy;
         while (true)
         {
             term.Out.WriteLine();

@@ -38,6 +38,15 @@ public static partial class LiteralFormatter
 
         if (p.IsSqlLiteral)
         {
+            // Inserted as written, so it must be one value and nothing else: never extra SQL such as
+            // "1; DROP TABLE Users".
+            if (p.Value is not null && !IsSingleLiteral(p.Value, s.Dialect))
+            {
+                throw new FillException(
+                    $"The value of {p.Name} is not a single SQL value (a number, a 'string', NULL or 0x...), " +
+                    "so it was not inserted.");
+            }
+
             return new FormattedValue(p.Value ?? "NULL", typeText ?? "literal", p.DbType, null);
         }
 
@@ -48,12 +57,13 @@ public static partial class LiteralFormatter
             if (!s.Lenient)
             {
                 throw new FillException(
-                    $"{p.Name} has a type SqlFill does not know: '{p.TypeName}' (value: {Show(p.Value)}). " +
+                    $"{p.Name} has a type SqlFill does not know: '{p.TypeName}'. " +
                     "Use --lenient to insert the value as written.");
             }
 
-            string asWritten = p.IsNull ? "NULL" : p.WasQuoted ? Quote(p.Value!, s.Dialect, unicode: true) : p.Value!;
-            return new FormattedValue(asWritten, p.TypeName, null, $"{p.Name}: unknown type '{p.TypeName}', inserted the value as written.");
+            string asWritten = p.IsNull ? "NULL" : AsWritten(p.Value!, p.WasQuoted, s.Dialect);
+            return new FormattedValue(asWritten, p.TypeName, null,
+                $"{p.Name}: unknown type '{p.TypeName}'; {HowInserted(p, asWritten)}");
         }
 
         if (p.IsNull)
@@ -83,10 +93,40 @@ public static partial class LiteralFormatter
                     "or --lenient to insert the value as written.");
             }
 
-            string asWritten = p.WasQuoted ? Quote(value, s.Dialect, unicode: true) : value;
-            return new FormattedValue(asWritten, description, type, $"{p.Name}: {ex.Message} Inserted the value as written.");
+            string asWritten = AsWritten(value, p.WasQuoted, s.Dialect);
+            return new FormattedValue(asWritten, description, type, $"{p.Name}: {ex.Message.TrimEnd('.')}; {HowInserted(p, asWritten)}");
         }
     }
+
+    /// <summary>Says truthfully what --lenient did with a value.</summary>
+    private static string HowInserted(SqlParameter p, string literal) =>
+        p.IsNull || literal == p.Value
+            ? "inserted the value as written."
+            : p.WasQuoted
+                ? "inserted the value as a string, as the log shows it."
+                : "inserted the value as a quoted string, because as written it is not a single SQL value.";
+
+    /// <summary>
+    /// True when the text is exactly one SQL literal: a number (optionally signed), a string, NULL, TRUE or FALSE.
+    /// </summary>
+    public static bool IsSingleLiteral(string text, Dialect dialect)
+    {
+        var tokens = SqlLexer.Lex(text.Trim(), dialect).Where(t => t.Kind != TokenKind.Whitespace).ToList();
+        return tokens switch
+        {
+            [{ Kind: TokenKind.String } s] => IsClosedString(s.Text),
+            [{ Kind: TokenKind.Number }] => true,
+            [{ Kind: TokenKind.Punctuation, Text: "-" or "+" }, { Kind: TokenKind.Number }] => true,
+            [{ Kind: TokenKind.Word } w] => w.Text.ToUpperInvariant() is "NULL" or "TRUE" or "FALSE",
+            _ => false,
+        };
+    }
+
+    private static bool IsClosedString(string text) => text.Length >= 2 && text[^1] == '\'' && text.IndexOf('\'') < text.Length - 1;
+
+    /// <summary>A value inserted "as written" (--lenient): kept only if it is one literal, otherwise quoted as a string.</summary>
+    private static string AsWritten(string value, bool wasQuoted, Dialect dialect) =>
+        wasQuoted || !IsSingleLiteral(value, dialect) ? Quote(value, dialect, unicode: true) : value;
 
     /// <summary>Writes a string literal, escaping quotes (and backslashes for MySQL).</summary>
     public static string Quote(string value, Dialect dialect, bool unicode)
@@ -154,7 +194,7 @@ public static partial class LiteralFormatter
             case DbType.Binary:
                 return FormatBinary(value, d);
             case DbType.Object:
-                return p.WasQuoted ? Quote(value, d, unicode: true) : value;
+                return AsWritten(value, p.WasQuoted, d);
             default:
                 throw new FormatException($"the type {type} is not supported.");
         }
@@ -171,7 +211,7 @@ public static partial class LiteralFormatter
                 return n.ToString(Invariant);
         }
 
-        throw new FormatException($"could not read '{value}' as a whole number.");
+        throw new FormatException($"the value is not a whole number.");
     }
 
     private static string FormatNumber(string value, FormatSettings s)
@@ -189,7 +229,7 @@ public static partial class LiteralFormatter
                 return dbl.ToString("R", Invariant);
         }
 
-        throw new FormatException($"could not read '{value}' as a number.");
+        throw new FormatException($"the value is not a number.");
     }
 
     private static string FormatBoolean(string value, Dialect d)
@@ -198,7 +238,7 @@ public static partial class LiteralFormatter
         {
             "true" or "1" => true,
             "false" or "0" => false,
-            _ => throw new FormatException($"could not read '{value}' as true or false."),
+            _ => throw new FormatException($"the value is not true or false."),
         };
 
         return d is Dialect.Postgres or Dialect.MySql
@@ -218,7 +258,7 @@ public static partial class LiteralFormatter
                 return dt;
         }
 
-        throw new FormatException($"could not read '{value}' as a date and time.");
+        throw new FormatException($"the value is not a date and time.");
     }
 
     /// <summary>The fraction of a second as ".1234567", cut to <paramref name="digits"/> digits, without trailing zeros.</summary>
@@ -280,7 +320,7 @@ public static partial class LiteralFormatter
                 }
             }
 
-            if (!parsed) throw new FormatException($"could not read '{value}' as a date and time with offset.");
+            if (!parsed) throw new FormatException($"the value is not a date and time with an offset.");
         }
 
         string date = dto.ToString("yyyy-MM-dd", Invariant);
@@ -298,7 +338,7 @@ public static partial class LiteralFormatter
     private static string FormatGuid(string value, Dialect d)
     {
         if (!Guid.TryParse(value.Trim(), out var guid))
-            throw new FormatException($"could not read '{value}' as a GUID.");
+            throw new FormatException($"the value is not a GUID.");
 
         // Oracle has no GUID type; NHibernate and EF Core store it as RAW(16) in .NET byte order.
         return d == Dialect.Oracle
@@ -311,7 +351,7 @@ public static partial class LiteralFormatter
         string v = value.Trim();
         string hex = v.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? v[2..] : v;
         if (!HexPattern().IsMatch(hex))
-            throw new FormatException($"the binary value is not in the log (it shows '{Show(value)}').");
+            throw new FormatException($"the binary value is not in the log (only hex like 0x0A1B can be used).");
 
         hex = hex.ToUpperInvariant();
         return d switch
@@ -322,9 +362,6 @@ public static partial class LiteralFormatter
             _ => $"X'{hex}'",
         };
     }
-
-    private static string Show(string? value) =>
-        value is null ? "NULL" : value.Length > 60 ? value[..57] + "..." : value;
 
     [GeneratedRegex(@"^-?(0|[1-9][0-9]*)$")]
     private static partial Regex IntegerPattern();

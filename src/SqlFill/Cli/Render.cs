@@ -42,6 +42,103 @@ public static class Render
         Console.Out.Flush();
     }
 
+    /// <summary>
+    /// Shows each parameter with its type, the value as logged and the SQL value that will be inserted.
+    /// A table on a terminal; tab-separated columns with a header when piped.
+    /// </summary>
+    public static void DryRun(Terminal term, IReadOnlyList<FilledQuery> queries)
+    {
+        if (!term.StdoutIsTerminal)
+        {
+            Console.Out.WriteLine(string.Join('\t', queries.Count > 1 ? "query" : null, "parameter", "type", "logged value", "sql value", "used").TrimStart('\t'));
+            for (int i = 0; i < queries.Count; i++)
+            {
+                foreach (var p in queries[i].Parameters)
+                {
+                    var cells = new[] { p.Parameter.Name, p.TypeDescription, Logged(p.Parameter), p.Literal, p.Used ? "yes" : "no" }
+                        .Select(Tsv);
+                    Console.Out.WriteLine((queries.Count > 1 ? $"{i + 1}\t" : "") + string.Join('\t', cells));
+                }
+            }
+
+            return;
+        }
+
+        for (int i = 0; i < queries.Count; i++)
+        {
+            var q = queries[i];
+            var table = new Table()
+                .Border(TableBorder.Rounded)
+                .BorderColor(Color.Grey)
+                .Title(queries.Count > 1 ? $"[grey]{Markup.Escape(q.Source)} · query {i + 1} of {queries.Count}[/]" : $"[grey]{Markup.Escape(q.Source)}[/]")
+                .AddColumn("[bold]Parameter[/]")
+                .AddColumn("[bold]Type[/]")
+                .AddColumn("[bold]Logged value[/]")
+                .AddColumn("[bold]SQL value[/]")
+                .AddColumn(new TableColumn("[bold]Used[/]").Centered());
+
+            foreach (var p in q.Parameters)
+            {
+                table.AddRow(
+                    $"[bold]{Markup.Escape(p.Parameter.Name)}[/]",
+                    $"[grey]{Markup.Escape(p.TypeDescription)}[/]",
+                    p.Parameter.IsNull ? "[grey]NULL[/]" : Markup.Escape(Logged(p.Parameter)),
+                    $"[green]{Markup.Escape(p.Literal)}[/]",
+                    p.Used ? "[green]✔[/]" : "[yellow]✖[/]");
+            }
+
+            if (q.Parameters.Count == 0) table.AddRow("[grey](no parameters)[/]", "", "", "", "");
+            term.Out.Write(table);
+        }
+    }
+
+    /// <summary>Query results: tables on a terminal, tab-separated columns with a header when piped.</summary>
+    public static void Results(Terminal term, RunResult result, string? title, int maxRows)
+    {
+        if (!term.StdoutIsTerminal)
+        {
+            foreach (var set in result.Sets)
+            {
+                Console.Out.WriteLine(string.Join('\t', set.Columns.Select(Tsv)));
+                foreach (var row in set.Rows) Console.Out.WriteLine(string.Join('\t', row.Select(v => v is null ? "NULL" : Tsv(v))));
+                Console.Out.WriteLine();
+                if (set.TotalRows > set.Rows.Count) term.Note($"{set.TotalRows} rows; showed the first {set.Rows.Count} (use --max-rows to change).");
+            }
+        }
+        else
+        {
+            foreach (var set in result.Sets)
+            {
+                var table = new Table().Border(TableBorder.Rounded).BorderColor(Color.Grey);
+                if (title is not null) table.Title($"[grey]{Markup.Escape(title)}[/]");
+                foreach (var column in set.Columns) table.AddColumn($"[bold]{Markup.Escape(column)}[/]");
+                foreach (var row in set.Rows)
+                    table.AddRow(row.Select(v => v is null ? "[grey]NULL[/]" : Markup.Escape(v)).ToArray());
+
+                string rows = set.TotalRows == 1 ? "1 row" : $"{set.TotalRows} rows";
+                table.Caption(set.TotalRows > set.Rows.Count
+                    ? $"[grey]{rows}; showing the first {set.Rows.Count} (use --max-rows to change)[/]"
+                    : $"[grey]{rows}[/]");
+                term.Out.Write(table);
+            }
+        }
+
+        if (result.RecordsAffected >= 0 && (result.Sets.Count == 0 || result.RecordsAffected > 0))
+        {
+            term.Success(result.RecordsAffected == 1 ? "1 row affected." : $"{result.RecordsAffected} rows affected.");
+        }
+        else if (result.Sets.Count == 0)
+        {
+            term.Success("Done.");
+        }
+    }
+
+    private static string Logged(SqlParameter p) =>
+        p.ValueHidden ? "? (hidden)" : p.Value is null ? "NULL" : p.WasQuoted ? $"'{p.Value}'" : p.Value;
+
+    private static string Tsv(string text) =>
+        text.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\r", "\\r").Replace("\n", "\\n");
+
     public static void Warnings(Terminal term, IReadOnlyList<FilledQuery> queries)
     {
         for (int i = 0; i < queries.Count; i++)

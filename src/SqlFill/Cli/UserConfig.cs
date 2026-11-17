@@ -11,7 +11,7 @@ namespace SqlFill.Cli;
 /// </summary>
 public sealed class UserConfig
 {
-    public static readonly string[] Keys = ["dialect", "from", "culture", "lenient", "color"];
+    public static readonly string[] Keys = ["dialect", "from", "culture", "lenient", "declare", "reformat", "color"];
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -27,6 +27,10 @@ public sealed class UserConfig
     public string? Culture { get; set; }
 
     public bool? Lenient { get; set; }
+
+    public bool? Declare { get; set; }
+
+    public bool? Reformat { get; set; }
 
     public string? Color { get; set; }
 
@@ -63,6 +67,8 @@ public sealed class UserConfig
         yield return ("from", From);
         yield return ("culture", Culture);
         yield return ("lenient", Lenient?.ToString().ToLowerInvariant());
+        yield return ("declare", Declare?.ToString().ToLowerInvariant());
+        yield return ("reformat", Reformat?.ToString().ToLowerInvariant());
         yield return ("color", Color);
     }
 
@@ -82,6 +88,12 @@ public sealed class UserConfig
                 break;
             case "lenient":
                 Lenient = value is null ? null : ParseBool(key, value);
+                break;
+            case "declare":
+                Declare = value is null ? null : ParseBool(key, value);
+                break;
+            case "reformat":
+                Reformat = value is null ? null : ParseBool(key, value);
                 break;
             case "color":
                 Color = value is null ? null : Terminal.ParseColorMode(value).ToString().ToLowerInvariant();

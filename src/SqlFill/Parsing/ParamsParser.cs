@@ -34,14 +34,16 @@ public static partial class ParamsParser
     public static List<SqlParameter> ParseLiterals(string text)
     {
         var parameters = new List<SqlParameter>();
+        int position = 0;
         foreach (var part in SqlLiteralList.SplitTopLevel(text, c => c is ',' or ';' or '\n' or '\r'))
         {
             string item = part.Trim();
             if (item.Length == 0) continue;
+            position++;
 
             var m = Pair().Match(item);
             if (!m.Success)
-                throw new FillException($"Could not read the parameter '{item}'. Write it as @name=value, e.g. @p0=1 or @p1=N'text'.");
+                throw new FillException($"Could not read parameter {position}. Write each one as @name=value, e.g. @p0=1 or @p1=N'text'.");
 
             string value = m.Groups["value"].Value.Trim();
             bool isNull = value.Equals("NULL", StringComparison.OrdinalIgnoreCase);

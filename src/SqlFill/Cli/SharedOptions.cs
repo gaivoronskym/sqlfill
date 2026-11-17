@@ -30,6 +30,18 @@ public sealed class SharedOptions
         Recursive = true,
     };
 
+    public Option<bool> Declare { get; } = new("--declare")
+    {
+        Description = "Keep the placeholders and put a DECLARE for each value above the query (SQL Server only).",
+        Recursive = true,
+    };
+
+    public Option<bool> Reformat { get; } = new("--reformat", "-r")
+    {
+        Description = "Lay the SQL out over several indented lines.",
+        Recursive = true,
+    };
+
     public Option<string?> Color { get; } = new("--color")
     {
         Description = "Colours in the output: auto, always or never. Default: auto (only on a terminal; NO_COLOR is respected).",
@@ -38,7 +50,7 @@ public sealed class SharedOptions
 
     public void AddTo(Command command)
     {
-        foreach (var option in new Option[] { Dialect, From, Culture, Lenient, Color })
+        foreach (var option in new Option[] { Dialect, From, Culture, Lenient, Declare, Reformat, Color })
             command.Options.Add(option);
     }
 
@@ -65,6 +77,8 @@ public sealed class SharedOptions
             From = Names.ParseFormat(result.GetValue(From) ?? config.From ?? "auto"),
             Culture = culture is null ? null : UserConfig.ParseCulture(culture),
             Lenient = Flag(result, Lenient, config.Lenient),
+            Declare = Flag(result, Declare, config.Declare),
+            Reformat = Flag(result, Reformat, config.Reformat),
         };
     }
 

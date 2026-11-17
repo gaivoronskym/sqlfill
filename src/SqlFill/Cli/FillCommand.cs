@@ -1,5 +1,7 @@
 using System.CommandLine;
+using System.Data.Common;
 using SqlFill.Core;
+using Spectre.Console;
 
 namespace SqlFill.Cli;
 
@@ -47,6 +49,34 @@ public sealed class FillCommand
         Description = "Write the SQL to this file instead of standard output.",
     };
 
+    private readonly Option<bool> _dryRun = new("--dry-run")
+    {
+        Description = "Show each parameter, its type, the logged value and the SQL value, instead of the SQL.",
+    };
+
+    private readonly Option<string?> _exec = new("--exec", "-x")
+    {
+        Description = "Run the filled SQL on this connection string and show the results (mssql, postgres, mysql, sqlite). " +
+                      "Use env:NAME to read the connection string from an environment variable.",
+    };
+
+    private readonly Option<bool> _yes = new("--yes", "-y")
+    {
+        Description = "With --exec: run SQL that can change data without asking first.",
+    };
+
+    private readonly Option<int> _maxRows = new("--max-rows")
+    {
+        Description = "With --exec: the most rows to show per result.",
+        DefaultValueFactory = _ => 100,
+    };
+
+    private readonly Option<int> _timeout = new("--timeout")
+    {
+        Description = "With --exec: seconds to wait for each query.",
+        DefaultValueFactory = _ => 30,
+    };
+
     private readonly SharedOptions _shared;
 
     public FillCommand(SharedOptions shared) => _shared = shared;
@@ -54,7 +84,7 @@ public sealed class FillCommand
     public void AddTo(Command command)
     {
         command.Arguments.Add(_entry);
-        foreach (var option in new Option[] { _sql, _sqlFile, _params, _paramsFile, _clip, _copy, _output })
+        foreach (var option in new Option[] { _sql, _sqlFile, _params, _paramsFile, _clip, _copy, _output, _dryRun, _exec, _yes, _maxRows, _timeout })
             command.Options.Add(option);
         command.SetAction(Run);
     }
@@ -88,11 +118,23 @@ public sealed class FillCommand
                     : entry == "-" ? Console.In.ReadToEnd()
                     : entry ?? (Console.IsInputRedirected ? Console.In.ReadToEnd() : null);
 
-                if (input is null) return InteractiveMode.Run(term, options);
+                if (input is null) return InteractiveMode.Run(term, options, copy: result.GetValue(_copy));
                 if (string.IsNullOrWhiteSpace(input))
                     throw new FillException(clip ? "The clipboard is empty." : "The input is empty.");
 
                 queries = FillEngine.FillLog(input, options);
+            }
+
+            if (result.GetValue(_dryRun))
+            {
+                Render.DryRun(term, queries);
+                Render.Warnings(term, queries);
+                return 0;
+            }
+
+            if (result.GetValue(_exec) is { } exec)
+            {
+                return Execute(term, queries, options.Dialect, exec, result);
             }
 
             string? outputPath = result.GetValue(_output);
@@ -121,11 +163,52 @@ public sealed class FillCommand
             term.Error(ex.Message);
             return 1;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DbException or ArgumentException)
         {
             term.Error(ex.Message);
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Runs the queries. SQL that can change data is shown first and needs a "y" (or --yes);
+    /// without a terminal to ask on, it needs --yes.
+    /// </summary>
+    private int Execute(Terminal term, List<FilledQuery> queries, Dialect dialect, string exec, ParseResult result)
+    {
+        string connectionString = QueryRunner.ResolveConnectionString(exec);
+        string target = QueryRunner.Describe(connectionString);
+
+        if (term.StdoutIsTerminal) Render.Sql(term, queries, dialect);
+        Render.Warnings(term, queries);
+
+        string? changing = queries.Select(q => QueryRunner.FindChangingKeyword(q.Sql, dialect)).FirstOrDefault(k => k is not null);
+        if (changing is not null && !result.GetValue(_yes))
+        {
+            if (!term.StdinIsTerminal)
+                throw new FillException($"This SQL can change data ({changing}), and there is no terminal to ask on. Add --yes to run it.");
+
+            if (!term.StdoutIsTerminal) Render.Sql(new Terminal(ColorMode.Never), queries, dialect);
+            term.Err.Markup(
+                $"[yellow]This SQL can change data ([bold]{Markup.Escape(changing)}[/]).[/] " +
+                $"Run it on [bold]{Markup.Escape(target)}[/]? [grey](y/N)[/] ");
+            string answer = (Console.ReadLine() ?? "").Trim();
+            if (!answer.Equals("y", StringComparison.OrdinalIgnoreCase) && !answer.Equals("yes", StringComparison.OrdinalIgnoreCase))
+            {
+                term.Note("Not run.");
+                return 1;
+            }
+        }
+
+        using var connection = QueryRunner.Connect(dialect, connectionString);
+        for (int i = 0; i < queries.Count; i++)
+        {
+            var run = QueryRunner.Run(connection, queries[i].Sql, result.GetValue(_maxRows), result.GetValue(_timeout));
+            string? title = queries.Count > 1 ? $"query {i + 1} of {queries.Count}" : null;
+            Render.Results(term, run, title, result.GetValue(_maxRows));
+        }
+
+        return 0;
     }
 
     private static string? ReadFile(string? path) => path switch

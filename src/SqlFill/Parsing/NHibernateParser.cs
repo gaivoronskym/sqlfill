@@ -81,7 +81,7 @@ public static partial class NHibernateParser
             var name = ParameterName().Match(text, pos);
             if (!name.Success || name.Index != pos)
             {
-                error = $"expected a parameter name at '{Excerpt(text, pos)}'.";
+                error = $"expected a parameter name at character {pos + 1}.";
                 return false;
             }
 
@@ -169,7 +169,7 @@ public static partial class NHibernateParser
                 continue;
             }
 
-            error = $"expected ',' after {name.Value} at '{Excerpt(text, pos)}'.";
+            error = $"expected ',' after {name.Value} at character {pos + 1}.";
             return false;
         }
 
@@ -199,12 +199,6 @@ public static partial class NHibernateParser
         byte? precision = parts.Length > 1 && byte.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var p) ? p : null;
         byte? scale = parts.Length > 2 && byte.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var c) ? c : null;
         return (size, precision, scale);
-    }
-
-    private static string Excerpt(string text, int pos)
-    {
-        string rest = text[Math.Min(pos, text.Length)..];
-        return rest.Length > 30 ? rest[..30] + "..." : rest;
     }
 
     [GeneratedRegex(@"\bcommand\s+\d+\s*:", RegexOptions.IgnoreCase)]

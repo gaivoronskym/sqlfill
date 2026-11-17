@@ -79,7 +79,7 @@ public static partial class EfCoreParser
 
             var name = ParameterName().Match(text, pos);
             if (!name.Success || name.Index != pos)
-                throw new FillException($"Could not read the EF Core parameter list: expected a parameter name at '{Excerpt(text, pos)}'.");
+                throw new FillException($"Could not read the EF Core parameter list: expected a parameter name at character {pos + 1}.");
 
             pos = SkipSpace(text, pos + name.Length);
             if (pos >= n || text[pos] != '=')
@@ -154,7 +154,7 @@ public static partial class EfCoreParser
             }
 
             if (pos >= n && !stopAtBracket) break;
-            throw new FillException($"Could not read the EF Core parameter list: expected ',' or ']' at '{Excerpt(text, pos)}'.");
+            throw new FillException($"Could not read the EF Core parameter list: expected ',' or ']' at character {pos + 1}.");
         }
 
         return parameters;
@@ -183,12 +183,6 @@ public static partial class EfCoreParser
     {
         while (pos < text.Length && char.IsWhiteSpace(text[pos])) pos++;
         return pos;
-    }
-
-    private static string Excerpt(string text, int pos)
-    {
-        string rest = text[Math.Min(pos, text.Length)..];
-        return rest.Length > 30 ? rest[..30] + "..." : rest;
     }
 
     [GeneratedRegex(@"(?:Executed|Executing|Failed executing)\s+DbCommand", RegexOptions.IgnoreCase)]

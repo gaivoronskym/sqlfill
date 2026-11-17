@@ -4,9 +4,25 @@ namespace SqlFill.Cli;
 
 public static class CliApp
 {
-    // Arguments starting with '@' are parameter names here, not response files.
-    public static int Run(string[] args) =>
-        Build().Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null }).Invoke();
+    public static int Run(string[] args) => Parse(args).Invoke();
+
+    public static ParseResult Parse(string[] args)
+    {
+        var root = Build();
+
+        // Arguments starting with '@' are parameter names here, not response files.
+        var result = root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
+
+        // System.CommandLine lists a parent's arguments in its subcommands' help. The log entry argument
+        // belongs to the main command only, so hide it once a subcommand (watch, config) was chosen.
+        // Parsing is already done, so this changes nothing but the help text.
+        if (result.CommandResult.Command != root)
+        {
+            foreach (var argument in root.Arguments) argument.Hidden = true;
+        }
+
+        return result;
+    }
 
     public static RootCommand Build()
     {
@@ -22,6 +38,7 @@ public static class CliApp
         var shared = new SharedOptions();
         shared.AddTo(root);
         new FillCommand(shared).AddTo(root);
+        root.Subcommands.Add(WatchCommand.Build(shared));
         root.Subcommands.Add(ConfigCommand.Build());
         return root;
     }
