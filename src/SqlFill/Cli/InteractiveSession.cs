@@ -1,5 +1,6 @@
 using SqlFill.Core;
 using Spectre.Console;
+using SqlFill.Dialects;
 
 namespace SqlFill.Cli;
 
@@ -7,9 +8,9 @@ namespace SqlFill.Cli;
 /// Runs when <c>sqlfill</c> is started in a terminal with no input: paste a log entry, get the SQL back, repeat.
 /// The SQL is copied to the clipboard only when <c>--copy</c> was given.
 /// </summary>
-public static class InteractiveMode
+public sealed class InteractiveSession(ISqlFiller filler, IResultRenderer renderer, IClipboard clipboard)
 {
-    public static int Run(Terminal term, FillOptions options, bool copy)
+    public int Run(Terminal term, FillOptions options, bool copy)
     {
         string copyNote = copy
             ? "The SQL is also copied to the clipboard."
@@ -20,7 +21,7 @@ public static class InteractiveMode
                 $"then press [bold]Enter[/] on an empty line. {copyNote}\n" +
                 "[grey]Type exit or press Ctrl+C to quit. Run sqlfill --help for all options.[/]"))
         {
-            Header = new PanelHeader($" SqlFill · {Names.Display(options.Dialect)} "),
+            Header = new PanelHeader($" SqlFill · {options.Dialect.Name} "),
             Border = BoxBorder.Rounded,
             BorderStyle = Style.Parse("deepskyblue1"),
             Padding = new Padding(1, 0),
@@ -52,16 +53,16 @@ public static class InteractiveMode
 
             try
             {
-                var results = FillEngine.FillLog(input, options);
+                var results = filler.FillLog(input, options);
                 term.Out.WriteLine();
-                Render.Sql(term, results, options.Dialect);
-                Render.Warnings(term, results);
+                renderer.Sql(term, results, options.Dialect);
+                renderer.Warnings(term, results);
 
                 if (clipboardWorks)
                 {
                     try
                     {
-                        ClipboardText.Write(Render.PlainSql(results));
+                        clipboard.Write(renderer.PlainSql(results));
                         term.Success("Copied to the clipboard.");
                     }
                     catch (FillException ex)

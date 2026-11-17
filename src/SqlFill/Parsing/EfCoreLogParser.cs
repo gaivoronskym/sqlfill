@@ -11,16 +11,20 @@ namespace SqlFill.Parsing;
 /// SELECT ... WHERE [u].[Name] = @__name_0
 /// </code>
 /// </summary>
-public static partial class EfCoreParser
+public sealed partial class EfCoreLogParser(ISqlTextCleaner cleaner, IDbTypeResolver types) : ILogParser, IParameterListParser
 {
-    public const string Source = "EF Core";
+    private const string Source = "EF Core";
 
     private const string ParametersMarker = "[Parameters=[";
 
-    public static bool LooksLike(string text) => text.Contains(ParametersMarker, StringComparison.OrdinalIgnoreCase);
+    public InputFormat Format => InputFormat.EfCore;
+
+    public bool CanParse(string record) => record.Contains(ParametersMarker, StringComparison.OrdinalIgnoreCase);
+
+    public bool CanParseParameters(string text) => CanParse(text);
 
     /// <summary>Reads one record; a record holding several commands gives several queries.</summary>
-    public static List<ParsedQuery> ParseRecord(string text)
+    public IReadOnlyList<ParsedQuery> ParseQueries(string text)
     {
         var starts = CommandStart().Matches(text).Select(m => m.Index).ToList();
         if (starts.Count == 0) starts.Add(0);
@@ -30,39 +34,39 @@ public static partial class EfCoreParser
         {
             int end = i + 1 < starts.Count ? starts[i + 1] : text.Length;
             string part = text[starts[i]..end];
-            if (LooksLike(part)) queries.Add(ParseCommand(part));
+            if (CanParse(part)) queries.Add(ParseCommand(part));
         }
 
         if (queries.Count == 0) throw new FillException("Could not find '[Parameters=[' in the EF Core log entry.");
         return queries;
     }
 
-    private static ParsedQuery ParseCommand(string text)
+    private ParsedQuery ParseCommand(string text)
     {
         int marker = text.IndexOf(ParametersMarker, StringComparison.OrdinalIgnoreCase);
         int pos = marker + ParametersMarker.Length;
-        var parameters = ParseParameters(text, ref pos, stopAtBracket: true);
+        var parameters = ReadList(text, ref pos, stopAtBracket: true);
 
         // After the list: "], CommandType='Text', CommandTimeout='30']" and then the SQL.
         int timeout = text.IndexOf("CommandTimeout=", pos, StringComparison.OrdinalIgnoreCase);
         int close = text.IndexOf(']', timeout >= 0 ? timeout : pos + 1);
         if (close < 0) throw new FillException("Could not find the end of the EF Core command details ('...CommandTimeout='30']').");
 
-        string sql = LogText.Dedent(text[(close + 1)..].TrimStart('\r', '\n')).Trim();
+        string sql = cleaner.Dedent(text[(close + 1)..].TrimStart('\r', '\n')).Trim();
         if (sql.Length == 0) throw new FillException("The EF Core log entry has no SQL after the command details.");
 
         return new ParsedQuery(sql, parameters, Source);
     }
 
     /// <summary>Reads a parameter list on its own, with or without the <c>[Parameters=[ ... ]]</c> wrapper.</summary>
-    public static List<SqlParameter> ParseParameterList(string text)
+    public IReadOnlyList<SqlParameter> ParseParameters(string text)
     {
         int marker = text.IndexOf(ParametersMarker, StringComparison.OrdinalIgnoreCase);
         int pos = marker >= 0 ? marker + ParametersMarker.Length : 0;
-        return ParseParameters(text, ref pos, stopAtBracket: marker >= 0);
+        return ReadList(text, ref pos, stopAtBracket: marker >= 0);
     }
 
-    private static List<SqlParameter> ParseParameters(string text, ref int pos, bool stopAtBracket)
+    private List<SqlParameter> ReadList(string text, ref int pos, bool stopAtBracket)
     {
         var parameters = new List<SqlParameter>();
         int n = text.Length;
@@ -160,7 +164,7 @@ public static partial class EfCoreParser
         return parameters;
     }
 
-    private static SqlParameter ApplyAnnotation(SqlParameter p, string annotation)
+    private SqlParameter ApplyAnnotation(SqlParameter p, string annotation)
     {
         int eq = annotation.IndexOf('=');
         if (eq < 0) return p;
@@ -171,7 +175,7 @@ public static partial class EfCoreParser
 
         return key.ToLowerInvariant() switch
         {
-            "dbtype" => p with { TypeName = value, DbType = NHibernateParser.ParseDbType(value) },
+            "dbtype" => p with { TypeName = value, DbType = types.Resolve(value) },
             "size" => p with { Size = number },
             "precision" => p with { Precision = (byte)Math.Clamp(number, 0, 255) },
             "scale" => p with { Scale = (byte)Math.Clamp(number, 0, 255) },

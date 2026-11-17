@@ -1,16 +1,25 @@
 using System.Data;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using SqlFill.Dialects;
 
 namespace SqlFill.Core;
 
-public sealed record FormatSettings(Dialect Dialect, CultureInfo? Culture = null, bool Lenient = false);
+public sealed record FormatSettings(ISqlDialect Dialect, CultureInfo? Culture = null, bool Lenient = false);
 
 /// <summary>A parameter value written as a SQL literal.</summary>
 public sealed record FormattedValue(string Literal, string TypeDescription, DbType? EffectiveType, string? Warning);
 
 /// <summary>Turns a logged parameter value into a SQL literal for the chosen dialect.</summary>
-public static partial class LiteralFormatter
+public interface ILiteralFormatter
+{
+    FormattedValue Format(SqlParameter parameter, FormatSettings settings);
+
+    /// <summary>True when the text is exactly one SQL literal: a number (optionally signed), a string, NULL, TRUE or FALSE.</summary>
+    bool IsSingleLiteral(string text, ISqlDialect dialect);
+}
+
+public sealed partial class LiteralFormatter(ISqlLexer lexer) : ILiteralFormatter
 {
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
@@ -25,7 +34,7 @@ public static partial class LiteralFormatter
         "yyyy-MM-dd",
     ];
 
-    public static FormattedValue Format(SqlParameter p, FormatSettings s)
+    public FormattedValue Format(SqlParameter p, FormatSettings s)
     {
         if (p.ValueHidden)
         {
@@ -109,9 +118,9 @@ public static partial class LiteralFormatter
     /// <summary>
     /// True when the text is exactly one SQL literal: a number (optionally signed), a string, NULL, TRUE or FALSE.
     /// </summary>
-    public static bool IsSingleLiteral(string text, Dialect dialect)
+    public bool IsSingleLiteral(string text, ISqlDialect dialect)
     {
-        var tokens = SqlLexer.Lex(text.Trim(), dialect).Where(t => t.Kind != TokenKind.Whitespace).ToList();
+        var tokens = lexer.Lex(text.Trim(), dialect).Where(t => t.Kind != TokenKind.Whitespace).ToList();
         return tokens switch
         {
             [{ Kind: TokenKind.String } s] => IsClosedString(s.Text),
@@ -125,17 +134,11 @@ public static partial class LiteralFormatter
     private static bool IsClosedString(string text) => text.Length >= 2 && text[^1] == '\'' && text.IndexOf('\'') < text.Length - 1;
 
     /// <summary>A value inserted "as written" (--lenient): kept only if it is one literal, otherwise quoted as a string.</summary>
-    private static string AsWritten(string value, bool wasQuoted, Dialect dialect) =>
+    private string AsWritten(string value, bool wasQuoted, ISqlDialect dialect) =>
         wasQuoted || !IsSingleLiteral(value, dialect) ? Quote(value, dialect, unicode: true) : value;
 
-    /// <summary>Writes a string literal, escaping quotes (and backslashes for MySQL).</summary>
-    public static string Quote(string value, Dialect dialect, bool unicode)
-    {
-        string escaped = value;
-        if (dialect == Dialect.MySql) escaped = escaped.Replace("\\", "\\\\");
-        escaped = escaped.Replace("'", "''");
-        return (dialect == Dialect.MsSql && unicode ? "N'" : "'") + escaped + "'";
-    }
+    /// <summary>Writes a string literal the way the dialect needs it.</summary>
+    private static string Quote(string value, ISqlDialect dialect, bool unicode) => dialect.StringLiteral(value, unicode);
 
     /// <summary>Picks a type for a value whose log gives none (EF Core leaves it out for common types).</summary>
     private static DbType Guess(SqlParameter p)
@@ -150,7 +153,7 @@ public static partial class LiteralFormatter
         return DbType.String;
     }
 
-    private static string FormatTyped(DbType type, string value, SqlParameter p, FormatSettings s)
+    private string FormatTyped(DbType type, string value, SqlParameter p, FormatSettings s)
     {
         var d = s.Dialect;
         switch (type)
@@ -178,21 +181,21 @@ public static partial class LiteralFormatter
             case DbType.Single:
                 return FormatNumber(value, s);
             case DbType.Boolean:
-                return FormatBoolean(value, d);
+                return d.BooleanLiteral(ParseBoolean(value));
             case DbType.Date:
-                return FormatDate(ParseDateTime(value, s), d);
+                return d.DateLiteral(ParseDateTime(value, s));
             case DbType.Time:
-                return FormatTime(value, s, d);
+                return d.TimeLiteral(ParseTime(value, s));
             case DbType.DateTime:
-                return FormatDateTime(ParseDateTime(value, s), d, sqlServerDigits: 3);
+                return d.DateTimeLiteral(ParseDateTime(value, s), legacyType: true);
             case DbType.DateTime2:
-                return FormatDateTime(ParseDateTime(value, s), d, sqlServerDigits: 7);
+                return d.DateTimeLiteral(ParseDateTime(value, s), legacyType: false);
             case DbType.DateTimeOffset:
-                return FormatDateTimeOffset(value, s, d);
+                return d.DateTimeOffsetLiteral(ParseDateTimeOffset(value, s));
             case DbType.Guid:
-                return FormatGuid(value, d);
+                return d.GuidLiteral(ParseGuid(value));
             case DbType.Binary:
-                return FormatBinary(value, d);
+                return d.BinaryLiteral(ParseHex(value));
             case DbType.Object:
                 return AsWritten(value, p.WasQuoted, d);
             default:
@@ -232,19 +235,12 @@ public static partial class LiteralFormatter
         throw new FormatException($"the value is not a number.");
     }
 
-    private static string FormatBoolean(string value, Dialect d)
+    private static bool ParseBoolean(string value) => value.Trim().ToLowerInvariant() switch
     {
-        bool result = value.Trim().ToLowerInvariant() switch
-        {
-            "true" or "1" => true,
-            "false" or "0" => false,
-            _ => throw new FormatException($"the value is not true or false."),
-        };
-
-        return d is Dialect.Postgres or Dialect.MySql
-            ? (result ? "TRUE" : "FALSE")
-            : (result ? "1" : "0");
-    }
+        "true" or "1" => true,
+        "false" or "0" => false,
+        _ => throw new FormatException("the value is not true or false."),
+    };
 
     private static DateTime ParseDateTime(string value, FormatSettings s)
     {
@@ -261,106 +257,39 @@ public static partial class LiteralFormatter
         throw new FormatException($"the value is not a date and time.");
     }
 
-    /// <summary>The fraction of a second as ".1234567", cut to <paramref name="digits"/> digits, without trailing zeros.</summary>
-    private static string Fraction(long ticks, int digits)
-    {
-        long fractionTicks = ticks % TimeSpan.TicksPerSecond;
-        string text = fractionTicks.ToString("0000000", Invariant)[..digits].TrimEnd('0');
-        return text.Length == 0 ? "" : "." + text;
-    }
-
-    private static string FormatDate(DateTime dt, Dialect d) => d switch
-    {
-        // yyyyMMdd is read the same way whatever the server's language and DATEFORMAT settings are.
-        Dialect.MsSql => $"'{dt.ToString("yyyyMMdd", Invariant)}'",
-        Dialect.Oracle => $"DATE '{dt.ToString("yyyy-MM-dd", Invariant)}'",
-        _ => $"'{dt.ToString("yyyy-MM-dd", Invariant)}'",
-    };
-
-    private static string FormatDateTime(DateTime dt, Dialect d, int sqlServerDigits)
-    {
-        string date = dt.ToString("yyyy-MM-dd", Invariant);
-        string time = dt.ToString("HH:mm:ss", Invariant);
-        return d switch
-        {
-            // The 'T' form is read the same way whatever the server's language and DATEFORMAT settings are.
-            Dialect.MsSql => $"'{date}T{time}{Fraction(dt.Ticks, sqlServerDigits)}'",
-            Dialect.Postgres or Dialect.MySql => $"'{date} {time}{Fraction(dt.Ticks, 6)}'",
-            Dialect.Oracle => $"TIMESTAMP '{date} {time}{Fraction(dt.Ticks, 7)}'",
-            _ => $"'{date} {time}{Fraction(dt.Ticks, 7)}'",
-        };
-    }
-
-    private static string FormatTime(string value, FormatSettings s, Dialect d)
+    private static TimeSpan ParseTime(string value, FormatSettings s)
     {
         string v = value.Trim();
-        TimeSpan time;
-        if (!TimeSpan.TryParse(v, Invariant, out time) && !(s.Culture is not null && TimeSpan.TryParse(v, s.Culture, out time)))
-        {
-            time = ParseDateTime(v, s).TimeOfDay;
-        }
-
-        string text = $"{time.Hours:00}:{time.Minutes:00}:{time.Seconds:00}{Fraction(time.Ticks, d is Dialect.Postgres or Dialect.MySql ? 6 : 7)}";
-        return $"'{text}'";
+        if (TimeSpan.TryParse(v, Invariant, out var time)) return time;
+        if (s.Culture is not null && TimeSpan.TryParse(v, s.Culture, out time)) return time;
+        return ParseDateTime(v, s).TimeOfDay;
     }
 
-    private static string FormatDateTimeOffset(string value, FormatSettings s, Dialect d)
+    private static DateTimeOffset ParseDateTimeOffset(string value, FormatSettings s)
     {
         string v = value.Trim();
-        DateTimeOffset dto;
-        if (!DateTimeOffset.TryParseExact(v, IsoDateTimeFormats, Invariant, DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeUniversal, out dto))
-        {
-            bool parsed = false;
-            foreach (var culture in s.Culture is null ? [CultureInfo.CurrentCulture, Invariant] : new[] { s.Culture, Invariant })
-            {
-                if (DateTimeOffset.TryParse(v, culture, DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeUniversal, out dto))
-                {
-                    parsed = true;
-                    break;
-                }
-            }
+        const DateTimeStyles styles = DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeUniversal;
+        if (DateTimeOffset.TryParseExact(v, IsoDateTimeFormats, Invariant, styles, out var iso)) return iso;
 
-            if (!parsed) throw new FormatException($"the value is not a date and time with an offset.");
+        foreach (var culture in s.Culture is null ? [CultureInfo.CurrentCulture, Invariant] : new[] { s.Culture, Invariant })
+        {
+            if (DateTimeOffset.TryParse(v, culture, styles, out var dto)) return dto;
         }
 
-        string date = dto.ToString("yyyy-MM-dd", Invariant);
-        string time = dto.ToString("HH:mm:ss", Invariant);
-        string offset = dto.ToString("zzz", Invariant);
-        return d switch
-        {
-            Dialect.MsSql => $"'{date}T{time}{Fraction(dto.Ticks, 7)}{offset}'",
-            Dialect.Oracle => $"TIMESTAMP '{date} {time}{Fraction(dto.Ticks, 7)} {offset}'",
-            Dialect.Sqlite => $"'{date} {time}{Fraction(dto.Ticks, 7)}{offset}'",
-            _ => $"'{date} {time}{Fraction(dto.Ticks, 6)}{offset}'",
-        };
+        throw new FormatException("the value is not a date and time with an offset.");
     }
 
-    private static string FormatGuid(string value, Dialect d)
-    {
-        if (!Guid.TryParse(value.Trim(), out var guid))
-            throw new FormatException($"the value is not a GUID.");
+    private static Guid ParseGuid(string value) =>
+        Guid.TryParse(value.Trim(), out var guid) ? guid : throw new FormatException("the value is not a GUID.");
 
-        // Oracle has no GUID type; NHibernate and EF Core store it as RAW(16) in .NET byte order.
-        return d == Dialect.Oracle
-            ? $"HEXTORAW('{Convert.ToHexString(guid.ToByteArray())}')"
-            : $"'{guid:D}'";
-    }
-
-    private static string FormatBinary(string value, Dialect d)
+    /// <summary>The hex digits of a binary value (upper case, without 0x).</summary>
+    private static string ParseHex(string value)
     {
         string v = value.Trim();
         string hex = v.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? v[2..] : v;
         if (!HexPattern().IsMatch(hex))
-            throw new FormatException($"the binary value is not in the log (only hex like 0x0A1B can be used).");
-
-        hex = hex.ToUpperInvariant();
-        return d switch
-        {
-            Dialect.MsSql => "0x" + hex,
-            Dialect.Postgres => $"'\\x{hex}'::bytea",
-            Dialect.Oracle => $"HEXTORAW('{hex}')",
-            _ => $"X'{hex}'",
-        };
+            throw new FormatException("the binary value is not in the log (only hex like 0x0A1B can be used).");
+        return hex.ToUpperInvariant();
     }
 
     [GeneratedRegex(@"^-?(0|[1-9][0-9]*)$")]

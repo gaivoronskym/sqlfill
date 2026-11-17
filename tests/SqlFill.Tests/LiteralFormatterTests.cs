@@ -3,13 +3,13 @@ namespace SqlFill.Tests;
 public class LiteralFormatterTests
 {
     [Theory]
-    [InlineData("'Ann'", "String", Dialect.MsSql, "SELECT N'Ann'")]
-    [InlineData("'Ann'", "AnsiString", Dialect.MsSql, "SELECT 'Ann'")]
-    [InlineData("'Ann'", "String", Dialect.Postgres, "SELECT 'Ann'")]
-    [InlineData("'it's'", "String", Dialect.MsSql, "SELECT N'it''s'")]
-    [InlineData(@"'a\b'", "String", Dialect.MySql, @"SELECT 'a\\b'")]
-    [InlineData(@"'a\b'", "String", Dialect.MsSql, @"SELECT N'a\b'")]
-    public void Strings_are_quoted_and_escaped_for_each_dialect(string value, string type, Dialect dialect, string expected) =>
+    [InlineData("'Ann'", "String", "mssql", "SELECT N'Ann'")]
+    [InlineData("'Ann'", "AnsiString", "mssql", "SELECT 'Ann'")]
+    [InlineData("'Ann'", "String", "postgres", "SELECT 'Ann'")]
+    [InlineData("'it's'", "String", "mssql", "SELECT N'it''s'")]
+    [InlineData(@"'a\b'", "String", "mysql", @"SELECT 'a\\b'")]
+    [InlineData(@"'a\b'", "String", "mssql", @"SELECT N'a\b'")]
+    public void Strings_are_quoted_and_escaped_for_each_dialect(string value, string type, string dialect, string expected) =>
         Assert.Equal(expected, Fill.NhValue(value, type, dialect));
 
     [Theory]
@@ -28,25 +28,25 @@ public class LiteralFormatterTests
         Assert.Equal("SELECT 1.5", Fill.NhValue("1,5", "Decimal", culture: "de-DE"));
 
     [Theory]
-    [InlineData("True", Dialect.MsSql, "SELECT 1")]
-    [InlineData("False", Dialect.MsSql, "SELECT 0")]
-    [InlineData("True", Dialect.Postgres, "SELECT TRUE")]
-    [InlineData("False", Dialect.MySql, "SELECT FALSE")]
-    [InlineData("True", Dialect.Sqlite, "SELECT 1")]
-    public void Booleans_follow_the_dialect(string value, Dialect dialect, string expected) =>
+    [InlineData("True", "mssql", "SELECT 1")]
+    [InlineData("False", "mssql", "SELECT 0")]
+    [InlineData("True", "postgres", "SELECT TRUE")]
+    [InlineData("False", "mysql", "SELECT FALSE")]
+    [InlineData("True", "sqlite", "SELECT 1")]
+    public void Booleans_follow_the_dialect(string value, string dialect, string expected) =>
         Assert.Equal(expected, Fill.NhValue(value, "Boolean", dialect));
 
     [Theory]
-    [InlineData("2026-11-17T10:30:00.1234567", "DateTime", Dialect.MsSql, "SELECT '2026-11-17T10:30:00.123'")]
-    [InlineData("2026-11-17T10:30:00.1234567", "DateTime2", Dialect.MsSql, "SELECT '2026-11-17T10:30:00.1234567'")]
-    [InlineData("2026-01-01T00:00:00", "DateTime2", Dialect.MsSql, "SELECT '2026-01-01T00:00:00'")]
-    [InlineData("2026-11-17T10:30:00.1234567", "DateTime", Dialect.Postgres, "SELECT '2026-11-17 10:30:00.123456'")]
-    [InlineData("2026-11-17T10:30:00", "DateTime", Dialect.Oracle, "SELECT TIMESTAMP '2026-11-17 10:30:00'")]
-    [InlineData("2026-11-17", "Date", Dialect.MsSql, "SELECT '20261117'")]
-    [InlineData("2026-11-17", "Date", Dialect.Oracle, "SELECT DATE '2026-11-17'")]
-    [InlineData("10:30:15.5", "Time", Dialect.MsSql, "SELECT '10:30:15.5'")]
-    [InlineData("2026-11-17T10:30:00+02:00", "DateTimeOffset", Dialect.MsSql, "SELECT '2026-11-17T10:30:00+02:00'")]
-    public void Dates_and_times_are_written_in_a_form_each_database_reads_reliably(string value, string type, Dialect dialect, string expected) =>
+    [InlineData("2026-11-17T10:30:00.1234567", "DateTime", "mssql", "SELECT '2026-11-17T10:30:00.123'")]
+    [InlineData("2026-11-17T10:30:00.1234567", "DateTime2", "mssql", "SELECT '2026-11-17T10:30:00.1234567'")]
+    [InlineData("2026-01-01T00:00:00", "DateTime2", "mssql", "SELECT '2026-01-01T00:00:00'")]
+    [InlineData("2026-11-17T10:30:00.1234567", "DateTime", "postgres", "SELECT '2026-11-17 10:30:00.123456'")]
+    [InlineData("2026-11-17T10:30:00", "DateTime", "oracle", "SELECT TIMESTAMP '2026-11-17 10:30:00'")]
+    [InlineData("2026-11-17", "Date", "mssql", "SELECT '20261117'")]
+    [InlineData("2026-11-17", "Date", "oracle", "SELECT DATE '2026-11-17'")]
+    [InlineData("10:30:15.5", "Time", "mssql", "SELECT '10:30:15.5'")]
+    [InlineData("2026-11-17T10:30:00+02:00", "DateTimeOffset", "mssql", "SELECT '2026-11-17T10:30:00+02:00'")]
+    public void Dates_and_times_are_written_in_a_form_each_database_reads_reliably(string value, string type, string dialect, string expected) =>
         Assert.Equal(expected, Fill.NhValue(value, type, dialect));
 
     [Fact]
@@ -54,17 +54,17 @@ public class LiteralFormatterTests
         Assert.Equal("SELECT '2026-11-17T15:52:00'", Fill.NhValue("17.11.2026 15:52:00", "DateTime2", culture: "de-DE"));
 
     [Theory]
-    [InlineData(Dialect.MsSql, "SELECT '3f2504e0-4f89-11d3-9a0c-0305e82c3301'")]
-    [InlineData(Dialect.Oracle, "SELECT HEXTORAW('E004253F894FD3119A0C0305E82C3301')")]
-    public void Guids_follow_the_dialect(Dialect dialect, string expected) =>
+    [InlineData("mssql", "SELECT '3f2504e0-4f89-11d3-9a0c-0305e82c3301'")]
+    [InlineData("oracle", "SELECT HEXTORAW('E004253F894FD3119A0C0305E82C3301')")]
+    public void Guids_follow_the_dialect(string dialect, string expected) =>
         Assert.Equal(expected, Fill.NhValue("3f2504e0-4f89-11d3-9a0c-0305e82c3301", "Guid", dialect));
 
     [Theory]
-    [InlineData(Dialect.MsSql, "SELECT 0x0A1B")]
-    [InlineData(Dialect.Postgres, @"SELECT '\x0A1B'::bytea")]
-    [InlineData(Dialect.MySql, "SELECT X'0A1B'")]
-    [InlineData(Dialect.Oracle, "SELECT HEXTORAW('0A1B')")]
-    public void Binary_values_follow_the_dialect(Dialect dialect, string expected) =>
+    [InlineData("mssql", "SELECT 0x0A1B")]
+    [InlineData("postgres", @"SELECT '\x0A1B'::bytea")]
+    [InlineData("mysql", "SELECT X'0A1B'")]
+    [InlineData("oracle", "SELECT HEXTORAW('0A1B')")]
+    public void Binary_values_follow_the_dialect(string dialect, string expected) =>
         Assert.Equal(expected, Fill.NhValue("0x0a1b", "Binary", dialect));
 
     [Fact]
@@ -115,5 +115,5 @@ public class LiteralFormatterTests
     [InlineData("'unterminated", false)]
     [InlineData("1 -- comment", false)]
     public void IsSingleLiteral_accepts_one_value_only(string text, bool expected) =>
-        Assert.Equal(expected, LiteralFormatter.IsSingleLiteral(text, Dialect.MsSql));
+        Assert.Equal(expected, Fill.Get<ILiteralFormatter>().IsSingleLiteral(text, Fill.D("mssql")));
 }

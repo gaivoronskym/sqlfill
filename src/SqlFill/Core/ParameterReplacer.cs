@@ -1,4 +1,5 @@
 using System.Text;
+using SqlFill.Dialects;
 
 namespace SqlFill.Core;
 
@@ -9,19 +10,27 @@ public sealed record ReplaceResult(
     string? PositionalMismatch);
 
 /// <summary>Puts literals in place of parameter placeholders, skipping strings, quoted names and comments.</summary>
-public static class ParameterReplacer
+public interface IParameterReplacer
 {
     /// <summary>The lookup key for a parameter name: no prefix, lower case. <c>$1</c> stays as is.</summary>
-    public static string Key(string name)
+    string Key(string name);
+
+    ReplaceResult Replace(string sql, IReadOnlyList<(string Name, string Literal)> values, ISqlDialect dialect);
+}
+
+public sealed class ParameterReplacer(ISqlLexer lexer) : IParameterReplacer
+{
+    /// <summary>The lookup key for a parameter name: no prefix, lower case. <c>$1</c> stays as is.</summary>
+    public string Key(string name)
     {
         var trimmed = name.Trim();
         if (trimmed.StartsWith('$')) return trimmed;
         return trimmed.TrimStart('@', ':').ToLowerInvariant();
     }
 
-    public static ReplaceResult Replace(string sql, IReadOnlyList<(string Name, string Literal)> values, Dialect dialect)
+    public ReplaceResult Replace(string sql, IReadOnlyList<(string Name, string Literal)> values, ISqlDialect dialect)
     {
-        var tokens = SqlLexer.Lex(sql, dialect);
+        var tokens = lexer.Lex(sql, dialect);
 
         var named = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, literal) in values)
@@ -103,7 +112,7 @@ public static class ParameterReplacer
     }
 
     /// <summary>Variables the SQL declares itself (<c>DECLARE @x ...</c>); these are not missing parameters.</summary>
-    private static HashSet<string> DeclaredVariables(List<Token> tokens)
+    private HashSet<string> DeclaredVariables(IEnumerable<Token> tokens)
     {
         var declared = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var significant = tokens.Where(t => t.Kind is not (TokenKind.Whitespace or TokenKind.Comment)).ToList();

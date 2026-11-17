@@ -9,24 +9,28 @@ namespace SqlFill.Parsing;
 /// Reads NHibernate SQL log entries:
 /// <c>SELECT ... WHERE Name = @p0;@p0 = 'John' [Type: String (4000:0:0)], @p1 = 30 [Type: Int32 (0:0:0)]</c>.
 /// </summary>
-public static partial class NHibernateParser
+public sealed partial class NHibernateLogParser(ISqlTextCleaner cleaner, IDbTypeResolver types) : ILogParser, IParameterListParser
 {
-    public const string Source = "NHibernate";
+    private const string Source = "NHibernate";
 
-    public static bool LooksLike(string text) => text.Contains("[Type:", StringComparison.OrdinalIgnoreCase);
+    public InputFormat Format => InputFormat.NHibernate;
+
+    public bool CanParse(string record) => record.Contains("[Type:", StringComparison.OrdinalIgnoreCase);
+
+    public bool CanParseParameters(string text) => CanParse(text);
 
     /// <summary>Reads one record. Batched records (<c>command 0: ... command 1: ...</c>) give several queries.</summary>
-    public static List<ParsedQuery> ParseRecord(string text)
+    public IReadOnlyList<ParsedQuery> ParseQueries(string text)
     {
         var commands = BatchCommand().Split(text)
-            .Where(LooksLike)
+            .Where(CanParse)
             .ToList();
 
         if (commands.Count == 0) commands.Add(text);
         return commands.Select(ParseCommand).ToList();
     }
 
-    private static ParsedQuery ParseCommand(string text)
+    private ParsedQuery ParseCommand(string text)
     {
         string trimmed = text.Trim();
 
@@ -37,7 +41,7 @@ public static partial class NHibernateParser
             if (!ParameterStart().IsMatch(rest)) continue;
             if (TryParseParameterList(rest, out var parameters, out _))
             {
-                return new ParsedQuery(LogText.StripPrefix(trimmed[..i]), parameters, Source);
+                return new ParsedQuery(cleaner.StripPrefix(trimmed[..i]), parameters, Source);
             }
         }
 
@@ -54,14 +58,14 @@ public static partial class NHibernateParser
     }
 
     /// <summary>Reads a parameter list such as <c>@p0 = 1 [Type: Int32 (0:0:0)], @p1 = 'x' [Type: String (4000:0:0)]</c>.</summary>
-    public static List<SqlParameter> ParseParameterList(string text)
+    public IReadOnlyList<SqlParameter> ParseParameters(string text)
     {
         if (!TryParseParameterList(text.Trim().TrimStart(';'), out var parameters, out var error))
             throw new FillException($"Could not read the NHibernate parameter list: {error}");
         return parameters;
     }
 
-    public static bool TryParseParameterList(string text, out List<SqlParameter> parameters, out string error)
+    private bool TryParseParameterList(string text, out List<SqlParameter> parameters, out string error)
     {
         parameters = [];
         error = "";
@@ -155,7 +159,7 @@ public static partial class NHibernateParser
                 Value = value,
                 WasQuoted = quoted,
                 TypeName = typeName,
-                DbType = ParseDbType(typeName),
+                DbType = types.Resolve(typeName),
                 Size = size,
                 Precision = precision,
                 Scale = scale,
@@ -180,15 +184,6 @@ public static partial class NHibernateParser
         }
 
         return true;
-    }
-
-    /// <summary>Maps an NHibernate/ADO.NET type name to <see cref="DbType"/>; null when unknown.</summary>
-    public static DbType? ParseDbType(string typeName)
-    {
-        string name = typeName.Trim();
-        int dot = name.LastIndexOf('.');
-        if (dot >= 0) name = name[(dot + 1)..];
-        return Enum.TryParse<DbType>(name, ignoreCase: true, out var type) && !int.TryParse(name, out _) ? type : null;
     }
 
     /// <summary>Reads <c>4000:0:0</c> (size:precision:scale) or an older single <c>4000</c>.</summary>

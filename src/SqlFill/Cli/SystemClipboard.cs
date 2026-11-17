@@ -3,9 +3,10 @@ using TextCopy;
 
 namespace SqlFill.Cli;
 
-public static class ClipboardText
+/// <summary>The system clipboard, through TextCopy (Windows, macOS; Linux needs xsel or wl-clipboard).</summary>
+public sealed class SystemClipboard : IClipboard
 {
-    public static string Read()
+    public string Read()
     {
         try
         {
@@ -17,7 +18,7 @@ public static class ClipboardText
         }
     }
 
-    public static void Write(string text)
+    public void Write(string text)
     {
         try
         {

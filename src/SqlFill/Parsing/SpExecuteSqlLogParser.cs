@@ -8,13 +8,15 @@ namespace SqlFill.Parsing;
 /// <c>exec sp_executesql N'SELECT ... WHERE Id = @p0',N'@p0 int',@p0=42</c>.
 /// The values are already SQL literals, so they are inserted as written.
 /// </summary>
-public static partial class SpExecuteSqlParser
+public sealed partial class SpExecuteSqlLogParser(ISqlListSplitter splitter) : ILogParser
 {
-    public const string Source = "sp_executesql";
+    private const string Source = "sp_executesql";
 
-    public static bool LooksLike(string text) => Start().IsMatch(text);
+    public InputFormat Format => InputFormat.SpExecuteSql;
 
-    public static List<ParsedQuery> ParseRecord(string text)
+    public bool CanParse(string record) => Start().IsMatch(record);
+
+    public IReadOnlyList<ParsedQuery> ParseQueries(string text)
     {
         var matches = Start().Matches(text);
         var queries = new List<ParsedQuery>();
@@ -29,25 +31,25 @@ public static partial class SpExecuteSqlParser
         return queries;
     }
 
-    private static ParsedQuery ParseCall(string arguments)
+    private ParsedQuery ParseCall(string arguments)
     {
         string body = TrailingNoise().Replace(arguments.Trim(), "");
-        var args = SqlLiteralList.SplitTopLevel(body, c => c == ',')
+        var args = splitter.SplitTopLevel(body, c => c == ',')
             .Select(a => a.Trim())
             .Where(a => a.Length > 0)
             .ToList();
 
-        if (args.Count == 0 || SqlLiteralList.Unquote(args[0]) is not { } sql)
+        if (args.Count == 0 || splitter.Unquote(args[0]) is not { } sql)
             throw new FillException("The first argument of sp_executesql should be the SQL as a string, like N'SELECT ...'.");
 
         int next = 1;
         var declared = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (args.Count > 1 && !args[1].StartsWith('@'))
         {
-            string declarations = SqlLiteralList.Unquote(args[1])
+            string declarations = splitter.Unquote(args[1])
                 ?? throw new FillException("The second argument of sp_executesql should list the parameters, like N'@p0 int'.");
 
-            foreach (var declaration in SqlLiteralList.SplitTopLevel(declarations, c => c == ','))
+            foreach (var declaration in splitter.SplitTopLevel(declarations, c => c == ','))
             {
                 var m = Declaration().Match(declaration);
                 if (m.Success) declared[m.Groups["name"].Value] = m.Groups["type"].Value.Trim();

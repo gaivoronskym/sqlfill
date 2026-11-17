@@ -31,8 +31,8 @@ public class OutputTests
     [Fact]
     public void Declare_is_refused_for_databases_without_variables()
     {
-        var ex = Assert.Throws<FillException>(() => Fill.One(Entry, Dialect.Postgres, declare: true));
-        Assert.Contains("only with SQL Server", ex.Message);
+        var ex = Assert.Throws<FillException>(() => Fill.One(Entry, "postgres", declare: true));
+        Assert.Contains("not available for postgres", ex.Message);
     }
 
     [Fact]
@@ -70,9 +70,9 @@ public class OutputTests
     [Fact]
     public void Basic_layout_puts_clauses_on_lines_and_indents_subqueries()
     {
-        string sql = SqlReformatter.BasicLayout(
+        string sql = Fill.Get<BasicSqlFormatter>().Format(
             "SELECT a, b FROM t INNER JOIN u ON u.id = t.id AND u.x = 1 WHERE a BETWEEN 1 AND 2 AND b IN (SELECT id FROM v WHERE k = 7) ORDER BY a",
-            Dialect.Postgres);
+            Fill.D("postgres"));
 
         Assert.Equal(
             "SELECT a, b\n" +
@@ -94,13 +94,13 @@ public class OutputTests
     public void Basic_layout_leaves_function_calls_and_strings_alone() =>
         Assert.Equal(
             "SELECT LEFT(name, 3), 'a  b'\nFROM t",
-            SqlReformatter.BasicLayout("SELECT  LEFT(name, 3),  'a  b'  FROM t", Dialect.Postgres));
+            Fill.Get<BasicSqlFormatter>().Format("SELECT  LEFT(name, 3),  'a  b'  FROM t", Fill.D("postgres")));
 
     [Fact]
     public void Highlighting_only_adds_colour_codes()
     {
         const string sql = "SELECT N'x', 1 -- c\nFROM T WHERE a = @left";
-        string coloured = SqlHighlighter.Highlight(sql, Dialect.MsSql);
+        string coloured = Fill.Get<ISqlHighlighter>().Highlight(sql, Fill.D("mssql"));
         string stripped = System.Text.RegularExpressions.Regex.Replace(coloured, "\u001b\\[[0-9;]*m", "");
         Assert.Equal(sql, stripped);
         Assert.Contains("\u001b[1;30;43m@left", coloured);

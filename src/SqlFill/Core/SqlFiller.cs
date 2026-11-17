@@ -1,35 +1,49 @@
 using SqlFill.Output;
 using SqlFill.Parsing;
+using SqlFill.Dialects;
 
 namespace SqlFill.Core;
 
 /// <summary>Reads the input, fills in the values and collects warnings.</summary>
-public static class FillEngine
+public interface ISqlFiller
 {
     /// <summary>Fills every query found in pasted log text.</summary>
-    public static List<FilledQuery> FillLog(string text, FillOptions options) =>
-        InputReader.ParseAll(text, options.From).Select(q => Fill(q, options)).ToList();
+    IReadOnlyList<FilledQuery> FillLog(string text, FillOptions options);
 
     /// <summary>Fills SQL given on its own with a separate parameter list.</summary>
-    public static FilledQuery FillTemplate(string sql, string parameters, FillOptions options)
+    FilledQuery FillTemplate(string sql, string parameters, FillOptions options);
+
+    FilledQuery Fill(ParsedQuery query, FillOptions options);
+}
+
+public sealed class SqlFiller(
+    ILogReader logReader,
+    IParameterListReader parameterReader,
+    ILiteralFormatter literalFormatter,
+    IParameterReplacer replacer,
+    ISqlReformatter reformatter) : ISqlFiller
+{
+    public IReadOnlyList<FilledQuery> FillLog(string text, FillOptions options) =>
+        logReader.ReadAll(text, options.From).Select(q => Fill(q, options)).ToList();
+
+    public FilledQuery FillTemplate(string sql, string parameters, FillOptions options)
     {
-        var list = ParamsParser.Parse(parameters, options.From);
+        var list = parameterReader.Read(parameters, options.From);
         return Fill(new ParsedQuery(sql.Trim(), list, "SQL + params"), options);
     }
 
-    public static FilledQuery Fill(ParsedQuery query, FillOptions options)
+    public FilledQuery Fill(ParsedQuery query, FillOptions options)
     {
-        if (options.Declare && options.Dialect != Dialect.MsSql)
+        if (options.Declare && !options.Dialect.SupportsDeclare)
         {
-            throw new FillException(
-                "--declare works only with SQL Server (--dialect mssql): other databases have no variables in plain SQL.");
+            throw new FillException($"--declare is not available for {options.Dialect.Name}: it has no variables in plain SQL.");
         }
 
         var settings = new FormatSettings(options.Dialect, options.Culture, options.Lenient);
         var warnings = new List<string>();
 
         var formatted = query.Parameters
-            .Select(p => (Parameter: p, Value: LiteralFormatter.Format(p, settings)))
+            .Select(p => (Parameter: p, Value: literalFormatter.Format(p, settings)))
             .ToList();
 
         foreach (var (_, value) in formatted)
@@ -37,13 +51,13 @@ public static class FillEngine
             if (value.Warning is not null) warnings.Add(value.Warning);
         }
 
-        var replaced = ParameterReplacer.Replace(
+        var replaced = replacer.Replace(
             query.Sql,
             formatted.Select(f => (f.Parameter.Name, f.Value.Literal)).ToList(),
             options.Dialect);
 
-        string sql = options.Declare ? WithDeclarations(query, formatted) : replaced.Sql;
-        if (options.Reformat) sql = SqlReformatter.Format(sql, options.Dialect, warnings);
+        string sql = options.Declare ? WithDeclarations(query, formatted, options.Dialect) : replaced.Sql;
+        if (options.Reformat) sql = reformatter.Format(sql, options.Dialect, warnings);
 
         foreach (var name in replaced.Unmatched)
             warnings.Add($"{name} appears in the SQL but has no value; it was left as is.");
@@ -55,7 +69,7 @@ public static class FillEngine
                 f.Parameter,
                 f.Value.Literal,
                 f.Value.TypeDescription,
-                replaced.UsedKeys.Contains(ParameterReplacer.Key(f.Parameter.Name))))
+                replaced.UsedKeys.Contains(replacer.Key(f.Parameter.Name))))
             .ToList();
 
         foreach (var unused in filledParameters.Where(p => !p.Used))
@@ -65,10 +79,13 @@ public static class FillEngine
     }
 
     /// <summary>
-    /// Keeps the query as it is and puts a <c>DECLARE</c> for each parameter above it (SQL Server only),
+    /// Keeps the query as it is and puts a declaration for each parameter above it, written by the dialect,
     /// so values can be changed in one place while debugging.
     /// </summary>
-    private static string WithDeclarations(ParsedQuery query, List<(SqlParameter Parameter, FormattedValue Value)> formatted)
+    private static string WithDeclarations(
+        ParsedQuery query,
+        List<(SqlParameter Parameter, FormattedValue Value)> formatted,
+        ISqlDialect dialect)
     {
         var lines = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -81,7 +98,7 @@ public static class FillEngine
             if (name[0] != '@') name = "@" + name;
             if (!seen.Add(name)) continue;
 
-            lines.Add($"DECLARE {name} {SqlServerTypes.For(parameter, value)} = {value.Literal};");
+            lines.Add(dialect.Declare(name, parameter, value));
         }
 
         return lines.Count == 0 ? query.Sql : string.Join('\n', lines) + "\n\n" + query.Sql;

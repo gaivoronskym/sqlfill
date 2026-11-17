@@ -31,11 +31,11 @@ public class ParserTests
     [Fact]
     public void NHibernate_batches_give_one_query_per_command()
     {
-        var queries = FillEngine.FillLog(
+        var queries = Fill.Filler.FillLog(
             "Batch commands:\n" +
             "command 0:INSERT INTO T (A) VALUES (@p0);@p0 = 1 [Type: Int32 (0:0:0)]\n" +
             "command 1:INSERT INTO T (A) VALUES (@p0);@p0 = 2 [Type: Int32 (0:0:0)]",
-            new FillOptions());
+            Fill.Options());
 
         Assert.Equal(["INSERT INTO T (A) VALUES (1)", "INSERT INTO T (A) VALUES (2)"], queries.Select(q => q.Sql));
     }
@@ -52,11 +52,11 @@ public class ParserTests
     [Fact]
     public void Several_log_lines_give_several_queries_and_other_lines_are_skipped()
     {
-        var queries = FillEngine.FillLog(
+        var queries = Fill.Filler.FillLog(
             "2026-11-17 10:00:01 DEBUG NHibernate.SQL - SELECT @p0;@p0 = 1 [Type: Int32 (0:0:0)]\n" +
             "2026-11-17 10:00:02 INFO  App - unrelated\n" +
             "2026-11-17 10:00:03 DEBUG NHibernate.SQL - SELECT @p0;@p0 = 2 [Type: Int32 (0:0:0)]\n",
-            new FillOptions());
+            Fill.Options());
 
         Assert.Equal(["SELECT 1", "SELECT 2"], queries.Select(q => q.Sql));
     }
@@ -73,7 +73,7 @@ public class ParserTests
     [Fact]
     public void EF_Core_entry_is_filled_and_its_indentation_removed()
     {
-        var q = Fill.One(EfEntry, Dialect.Postgres);
+        var q = Fill.One(EfEntry, "postgres");
         Assert.Equal(
             "SELECT u.\"Id\"\n" +
             "FROM \"Users\" AS u\n" +
@@ -86,7 +86,7 @@ public class ParserTests
     [Fact]
     public void EF_Core_values_without_a_type_are_guessed_and_leading_zeros_stay_text()
     {
-        var q = Fill.One(EfEntry, Dialect.Postgres);
+        var q = Fill.One(EfEntry, "postgres");
         Assert.Equal("Int64 (guessed)", q.Parameters.Single(p => p.Parameter.Name == "@__p_1").TypeDescription);
         Assert.Equal("'007'", q.Parameters.Single(p => p.Parameter.Name == "@__code_2").Literal);
     }
@@ -118,20 +118,20 @@ public class ParserTests
     [Fact]
     public void Template_with_hand_written_literals_is_filled()
     {
-        var q = FillEngine.FillTemplate("UPDATE T SET A = @a WHERE B = @b", "@a=N'x, y', @b=NULL", new FillOptions());
+        var q = Fill.Filler.FillTemplate("UPDATE T SET A = @a WHERE B = @b", "@a=N'x, y', @b=NULL", Fill.Options());
         Assert.Equal("UPDATE T SET A = N'x, y' WHERE B = NULL", q.Sql);
     }
 
     [Fact]
     public void Template_with_an_NHibernate_parameter_list_is_filled()
     {
-        var q = FillEngine.FillTemplate("SELECT @p0", "@p0 = 7 [Type: Int32 (0:0:0)]", new FillOptions());
+        var q = Fill.Filler.FillTemplate("SELECT @p0", "@p0 = 7 [Type: Int32 (0:0:0)]", Fill.Options());
         Assert.Equal("SELECT 7", q.Sql);
     }
 
     [Fact]
     public void Template_rejects_sql_code_as_a_value() =>
-        Assert.Throws<FillException>(() => FillEngine.FillTemplate("SELECT @a", "@a=1 OR 1=1", new FillOptions()));
+        Assert.Throws<FillException>(() => Fill.Filler.FillTemplate("SELECT @a", "@a=1 OR 1=1", Fill.Options()));
 
     [Fact]
     public void Input_without_a_query_explains_what_is_supported()

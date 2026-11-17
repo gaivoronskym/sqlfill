@@ -2,11 +2,20 @@ using System.CommandLine;
 using System.Data.Common;
 using SqlFill.Core;
 using Spectre.Console;
+using SqlFill.Dialects;
 
 namespace SqlFill.Cli;
 
 /// <summary>The main command: read input, fill in the values, write the SQL.</summary>
-public sealed class FillCommand
+public sealed class FillCommand(
+    ISqlFiller filler,
+    IResultRenderer renderer,
+    IClipboard clipboard,
+    IQueryRunner runner,
+    IChangingSqlDetector changeDetector,
+    IUserConfigStore configStore,
+    ITerminalFactory terminals,
+    InteractiveSession interactive)
 {
     private readonly Argument<string?> _entry = new("entry")
     {
@@ -77,26 +86,22 @@ public sealed class FillCommand
         DefaultValueFactory = _ => 30,
     };
 
-    private readonly SharedOptions _shared;
-
-    public FillCommand(SharedOptions shared) => _shared = shared;
-
-    public void AddTo(Command command)
+    public void AddTo(Command command, SharedOptions shared)
     {
         command.Arguments.Add(_entry);
         foreach (var option in new Option[] { _sql, _sqlFile, _params, _paramsFile, _clip, _copy, _output, _dryRun, _exec, _yes, _maxRows, _timeout })
             command.Options.Add(option);
-        command.SetAction(Run);
+        command.SetAction(result => Run(result, shared));
     }
 
-    private int Run(ParseResult result)
+    private int Run(ParseResult result, SharedOptions shared)
     {
-        var term = new Terminal(_shared.ColorMode(result, configColor: null));
+        var term = shared.Terminal(result, configColor: null);
         try
         {
-            var config = UserConfig.Load();
-            term = new Terminal(_shared.ColorMode(result, config.Color));
-            var options = _shared.Resolve(result, config);
+            var config = configStore.Load();
+            term = shared.Terminal(result, config.Color);
+            var options = shared.Resolve(result, config);
 
             string? sql = result.GetValue(_sql) ?? ReadFile(result.GetValue(_sqlFile));
             string? parameters = result.GetValue(_params) ?? ReadFile(result.GetValue(_paramsFile));
@@ -108,27 +113,27 @@ public sealed class FillCommand
                 if (sql is null && Console.IsInputRedirected) sql = Console.In.ReadToEnd();
                 if (string.IsNullOrWhiteSpace(sql)) throw new FillException("--params needs the SQL too: give it with --sql, --sql-file, or on standard input.");
                 if (parameters is null) throw new FillException("--sql needs the values too: give them with --params or --params-file.");
-                queries = [FillEngine.FillTemplate(sql, parameters, options)];
+                queries = [filler.FillTemplate(sql, parameters, options)];
             }
             else
             {
                 string? entry = result.GetValue(_entry);
                 string? input = clip
-                    ? ClipboardText.Read()
+                    ? clipboard.Read()
                     : entry == "-" ? Console.In.ReadToEnd()
                     : entry ?? (Console.IsInputRedirected ? Console.In.ReadToEnd() : null);
 
-                if (input is null) return InteractiveMode.Run(term, options, copy: result.GetValue(_copy));
+                if (input is null) return interactive.Run(term, options, copy: result.GetValue(_copy));
                 if (string.IsNullOrWhiteSpace(input))
                     throw new FillException(clip ? "The clipboard is empty." : "The input is empty.");
 
-                queries = FillEngine.FillLog(input, options);
+                queries = filler.FillLog(input, options).ToList();
             }
 
             if (result.GetValue(_dryRun))
             {
-                Render.DryRun(term, queries);
-                Render.Warnings(term, queries);
+                renderer.DryRun(term, queries);
+                renderer.Warnings(term, queries);
                 return 0;
             }
 
@@ -140,19 +145,19 @@ public sealed class FillCommand
             string? outputPath = result.GetValue(_output);
             if (outputPath is not null)
             {
-                File.WriteAllText(outputPath, Render.PlainSql(queries) + Environment.NewLine);
+                File.WriteAllText(outputPath, renderer.PlainSql(queries) + Environment.NewLine);
                 term.Success($"Saved to {Path.GetFullPath(outputPath)}");
             }
             else
             {
-                Render.Sql(term, queries, options.Dialect);
+                renderer.Sql(term, queries, options.Dialect);
             }
 
-            Render.Warnings(term, queries);
+            renderer.Warnings(term, queries);
 
             if (clip || result.GetValue(_copy))
             {
-                ClipboardText.Write(Render.PlainSql(queries));
+                clipboard.Write(renderer.PlainSql(queries));
                 term.Success("Copied to the clipboard.");
             }
 
@@ -174,21 +179,23 @@ public sealed class FillCommand
     /// Runs the queries. SQL that can change data is shown first and needs a "y" (or --yes);
     /// without a terminal to ask on, it needs --yes.
     /// </summary>
-    private int Execute(Terminal term, List<FilledQuery> queries, Dialect dialect, string exec, ParseResult result)
+    private int Execute(Terminal term, List<FilledQuery> queries, ISqlDialect dialect, string exec, ParseResult result)
     {
-        string connectionString = QueryRunner.ResolveConnectionString(exec);
-        string target = QueryRunner.Describe(connectionString);
+        if (dialect.ProviderFactory is null) throw new FillException($"--exec does not support {dialect.Name} yet.");
 
-        if (term.StdoutIsTerminal) Render.Sql(term, queries, dialect);
-        Render.Warnings(term, queries);
+        string connectionString = runner.ResolveConnectionString(exec);
+        string target = runner.Describe(connectionString);
 
-        string? changing = queries.Select(q => QueryRunner.FindChangingKeyword(q.Sql, dialect)).FirstOrDefault(k => k is not null);
+        if (term.StdoutIsTerminal) renderer.Sql(term, queries, dialect);
+        renderer.Warnings(term, queries);
+
+        string? changing = queries.Select(q => changeDetector.FindChangingKeyword(q.Sql, dialect)).FirstOrDefault(k => k is not null);
         if (changing is not null && !result.GetValue(_yes))
         {
             if (!term.StdinIsTerminal)
                 throw new FillException($"This SQL can change data ({changing}), and there is no terminal to ask on. Add --yes to run it.");
 
-            if (!term.StdoutIsTerminal) Render.Sql(new Terminal(ColorMode.Never), queries, dialect);
+            if (!term.StdoutIsTerminal) renderer.Sql(terminals.Create(ColorMode.Never), queries, dialect);
             term.Err.Markup(
                 $"[yellow]This SQL can change data ([bold]{Markup.Escape(changing)}[/]).[/] " +
                 $"Run it on [bold]{Markup.Escape(target)}[/]? [grey](y/N)[/] ");
@@ -200,12 +207,12 @@ public sealed class FillCommand
             }
         }
 
-        using var connection = QueryRunner.Connect(dialect, connectionString);
+        using var connection = runner.Connect(dialect, connectionString);
         for (int i = 0; i < queries.Count; i++)
         {
-            var run = QueryRunner.Run(connection, queries[i].Sql, result.GetValue(_maxRows), result.GetValue(_timeout));
+            var run = runner.Run(connection, queries[i].Sql, result.GetValue(_maxRows), result.GetValue(_timeout));
             string? title = queries.Count > 1 ? $"query {i + 1} of {queries.Count}" : null;
-            Render.Results(term, run, title, result.GetValue(_maxRows));
+            renderer.Results(term, run, title);
         }
 
         return 0;

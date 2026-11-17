@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Globalization;
 using SqlFill.Core;
+using SqlFill.Dialects;
 
 namespace SqlFill.Cli;
 
@@ -8,38 +9,11 @@ public sealed record ResultSet(IReadOnlyList<string> Columns, IReadOnlyList<stri
 
 public sealed record RunResult(IReadOnlyList<ResultSet> Sets, int RecordsAffected);
 
-/// <summary>Runs filled SQL against a database (<c>--exec</c>).</summary>
-public static class QueryRunner
+/// <summary>Runs filled SQL against a database (<c>--exec</c>), through the dialect's ADO.NET provider.</summary>
+public sealed class QueryRunner : IQueryRunner
 {
-    private static readonly HashSet<string> ChangingWords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE", "TRUNCATE", "DROP", "ALTER", "CREATE",
-        "RENAME", "GRANT", "REVOKE", "DENY", "EXEC", "EXECUTE", "CALL", "COPY", "BULK", "BACKUP", "RESTORE",
-        "DBCC", "SHUTDOWN", "KILL",
-    };
-
-    /// <summary>
-    /// The first keyword that can change data or the database, or null for read-only SQL.
-    /// Words inside strings, quoted names and comments are ignored. Errs on the side of asking.
-    /// </summary>
-    public static string? FindChangingKeyword(string sql, Dialect dialect)
-    {
-        bool sawSelect = false;
-        foreach (var token in SqlLexer.Lex(sql, dialect))
-        {
-            if (token.Kind != TokenKind.Word) continue;
-            if (ChangingWords.Contains(token.Text)) return token.Text.ToUpperInvariant();
-            if (token.Text.Equals("SELECT", StringComparison.OrdinalIgnoreCase)) sawSelect = true;
-
-            // SELECT ... INTO new_table creates a table.
-            if (sawSelect && token.Text.Equals("INTO", StringComparison.OrdinalIgnoreCase)) return "SELECT INTO";
-        }
-
-        return null;
-    }
-
     /// <summary>Reads <c>env:NAME</c> from the environment, so the connection string stays out of shell history.</summary>
-    public static string ResolveConnectionString(string value)
+    public string ResolveConnectionString(string value)
     {
         if (!value.StartsWith("env:", StringComparison.OrdinalIgnoreCase)) return value;
 
@@ -50,7 +24,7 @@ public static class QueryRunner
     }
 
     /// <summary>Server and database names from a connection string, for the confirmation prompt (never the password).</summary>
-    public static string Describe(string connectionString)
+    public string Describe(string connectionString)
     {
         try
         {
@@ -71,22 +45,19 @@ public static class QueryRunner
         }
     }
 
-    public static DbConnection Connect(Dialect dialect, string connectionString)
+    public DbConnection Connect(ISqlDialect dialect, string connectionString)
     {
-        DbConnection connection = dialect switch
-        {
-            Dialect.MsSql => new Microsoft.Data.SqlClient.SqlConnection(connectionString),
-            Dialect.Postgres => new Npgsql.NpgsqlConnection(connectionString),
-            Dialect.MySql => new MySqlConnector.MySqlConnection(connectionString),
-            Dialect.Sqlite => new Microsoft.Data.Sqlite.SqliteConnection(connectionString),
-            _ => throw new FillException($"--exec does not support {Names.Display(dialect)} yet. Supported: mssql, postgres, mysql, sqlite."),
-        };
+        var factory = dialect.ProviderFactory
+            ?? throw new FillException($"--exec does not support {dialect.Name} yet.");
 
+        var connection = factory.CreateConnection()
+            ?? throw new FillException($"The {dialect.Name} provider could not create a connection.");
+        connection.ConnectionString = connectionString;
         connection.Open();
         return connection;
     }
 
-    public static RunResult Run(DbConnection connection, string sql, int maxRows, int timeoutSeconds)
+    public RunResult Run(DbConnection connection, string sql, int maxRows, int timeoutSeconds)
     {
         using var command = connection.CreateCommand();
         command.CommandText = sql;

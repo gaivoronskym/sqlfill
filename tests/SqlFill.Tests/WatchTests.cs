@@ -1,4 +1,5 @@
 using SqlFill.Cli;
+using SqlFill.Parsing;
 
 namespace SqlFill.Tests;
 
@@ -14,7 +15,7 @@ public class WatchTests
         var gotThree = new TaskCompletionSource();
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
-        var follow = WatchCommand.FollowAsync(path, fromStart: false, record =>
+        var follow = new LogFollower(new LogRecordSplitter()).FollowAsync(path, fromStart: false, record =>
         {
             lock (records)
             {

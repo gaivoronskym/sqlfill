@@ -2,11 +2,12 @@ using System.CommandLine;
 
 namespace SqlFill.Cli;
 
-public static class CliApp
+/// <summary>Builds the command tree from the registered commands and runs it.</summary>
+public sealed class CliApp(SharedOptions shared, FillCommand fill, IEnumerable<ISubcommand> subcommands)
 {
-    public static int Run(string[] args) => Parse(args).Invoke();
+    public int Run(string[] args) => Parse(args).Invoke();
 
-    public static ParseResult Parse(string[] args)
+    public ParseResult Parse(string[] args)
     {
         var root = Build();
 
@@ -24,7 +25,7 @@ public static class CliApp
         return result;
     }
 
-    public static RootCommand Build()
+    private RootCommand Build()
     {
         var root = new RootCommand(
             "Fill logged SQL parameter values into the SQL so the query can be run directly.\n\n" +
@@ -35,11 +36,9 @@ public static class CliApp
             "  sqlfill -s \"SELECT @p0\" -p \"@p0=N'x'\"\n" +
             "  sqlfill                            (paste interactively)");
 
-        var shared = new SharedOptions();
         shared.AddTo(root);
-        new FillCommand(shared).AddTo(root);
-        root.Subcommands.Add(WatchCommand.Build(shared));
-        root.Subcommands.Add(ConfigCommand.Build());
+        fill.AddTo(root, shared);
+        foreach (var subcommand in subcommands) root.Subcommands.Add(subcommand.Build(shared));
         return root;
     }
 }

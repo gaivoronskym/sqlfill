@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using SqlFill.Dialects;
 
 namespace SqlFill.Core;
 
@@ -21,10 +22,17 @@ public readonly record struct Token(TokenKind Kind, string Text);
 /// Splits SQL into tokens, so placeholders inside string literals, quoted names and comments are never touched.
 /// Joining the token texts gives back the original SQL exactly.
 /// </summary>
-public static partial class SqlLexer
+public interface ISqlLexer
 {
-    public static List<Token> Lex(string sql, Dialect dialect)
+    /// <summary>The tokens of the SQL, read with the dialect's syntax rules.</summary>
+    IReadOnlyList<Token> Lex(string sql, ISqlDialect dialect);
+}
+
+public sealed partial class SqlLexer : ISqlLexer
+{
+    public IReadOnlyList<Token> Lex(string sql, ISqlDialect dialect)
     {
+        var syntax = dialect.Syntax;
         var tokens = new List<Token>();
         int i = 0;
         int n = sql.Length;
@@ -43,7 +51,7 @@ public static partial class SqlLexer
                 while (i < n && char.IsWhiteSpace(sql[i])) i++;
                 kind = TokenKind.Whitespace;
             }
-            else if ((c == '-' && Peek(1) == '-') || (c == '#' && dialect == Dialect.MySql))
+            else if ((c == '-' && Peek(1) == '-') || (c == '#' && syntax.HashComments))
             {
                 while (i < n && sql[i] != '\n' && sql[i] != '\r') i++;
                 kind = TokenKind.Comment;
@@ -56,25 +64,25 @@ public static partial class SqlLexer
             }
             else if (IsStringPrefix(c) && Peek(1) == '\'' && !AfterWordChar(start))
             {
-                i = SkipQuoted(sql, i + 1, '\'', dialect);
+                i = SkipQuoted(sql, i + 1, '\'', syntax.BackslashEscapes);
                 kind = TokenKind.String;
             }
             else if (c == '\'')
             {
-                i = SkipQuoted(sql, i, '\'', dialect);
+                i = SkipQuoted(sql, i, '\'', syntax.BackslashEscapes);
                 kind = TokenKind.String;
             }
             else if (c == '"')
             {
-                i = SkipQuoted(sql, i, '"', dialect);
+                i = SkipQuoted(sql, i, '"', syntax.BackslashEscapes);
                 kind = TokenKind.QuotedIdentifier;
             }
-            else if (c == '`' && dialect == Dialect.MySql)
+            else if (c == '`' && syntax.BacktickQuotedNames)
             {
-                i = SkipQuoted(sql, i, '`', dialect);
+                i = SkipQuoted(sql, i, '`', syntax.BackslashEscapes);
                 kind = TokenKind.QuotedIdentifier;
             }
-            else if (c == '[' && dialect is Dialect.MsSql or Dialect.Sqlite)
+            else if (c == '[' && syntax.BracketQuotedNames)
             {
                 i = SkipBracketed(sql, i);
                 kind = TokenKind.QuotedIdentifier;
@@ -85,7 +93,7 @@ public static partial class SqlLexer
                 while (i < n && char.IsDigit(sql[i])) i++;
                 kind = TokenKind.Parameter;
             }
-            else if (c == '$' && dialect == Dialect.Postgres && TrySkipDollarQuoted(sql, i, out int dollarEnd))
+            else if (c == '$' && syntax.DollarQuotedStrings && TrySkipDollarQuoted(sql, i, out int dollarEnd))
             {
                 i = dollarEnd;
                 kind = TokenKind.String;
@@ -107,7 +115,7 @@ public static partial class SqlLexer
                 i += 2;
                 kind = TokenKind.Punctuation;
             }
-            else if (c == ':' && dialect != Dialect.MsSql && IsWordStart(Peek(1)) && !AfterWordChar(start))
+            else if (c == ':' && syntax.ColonParameters && IsWordStart(Peek(1)) && !AfterWordChar(start))
             {
                 i++;
                 while (i < n && IsWordChar(sql[i])) i++;
@@ -123,7 +131,7 @@ public static partial class SqlLexer
                 i = SkipNumber(sql, i);
                 kind = TokenKind.Number;
             }
-            else if (IsWordStart(c) || (c == '#' && dialect == Dialect.MsSql))
+            else if (IsWordStart(c) || (c == '#' && syntax.TransactSql))
             {
                 i++;
                 while (i < n && IsWordChar(sql[i])) i++;
@@ -141,19 +149,19 @@ public static partial class SqlLexer
         return tokens;
     }
 
-    public static bool IsWordStart(char c) => char.IsLetter(c) || c == '_';
+    private static bool IsWordStart(char c) => char.IsLetter(c) || c == '_';
 
-    public static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_' || c == '$' || c == '#';
+    private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_' || c == '$' || c == '#';
 
     private static bool IsStringPrefix(char c) => c is 'N' or 'n' or 'E' or 'e' or 'X' or 'x' or 'B' or 'b';
 
-    private static int SkipQuoted(string sql, int open, char quote, Dialect dialect)
+    private static int SkipQuoted(string sql, int open, char quote, bool backslashEscapes)
     {
         int i = open + 1;
         while (i < sql.Length)
         {
             char c = sql[i];
-            if (c == '\\' && quote == '\'' && dialect == Dialect.MySql)
+            if (c == '\\' && quote == '\'' && backslashEscapes)
             {
                 i += 2;
                 continue;

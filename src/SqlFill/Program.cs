@@ -1,4 +1,6 @@
 ﻿using System.Text;
+using Microsoft.Extensions.DependencyInjection;
+using SqlFill;
 using SqlFill.Cli;
 
 // UTF-8 both ways, so non-English text in SQL survives pipes and the console.
@@ -12,4 +14,9 @@ catch (IOException)
     // No console attached; the defaults are fine.
 }
 
-return CliApp.Run(args);
+using var services = new ServiceCollection()
+    .AddSqlFill()
+    .AddSqlFillCli()
+    .BuildServiceProvider();
+
+return services.GetRequiredService<CliApp>().Run(args);

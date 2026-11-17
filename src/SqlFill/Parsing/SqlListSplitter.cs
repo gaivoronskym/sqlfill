@@ -2,10 +2,9 @@ using System.Text;
 
 namespace SqlFill.Parsing;
 
-/// <summary>Splits SQL text on a separator, ignoring separators inside quotes and parentheses.</summary>
-public static class SqlLiteralList
+public sealed class SqlListSplitter : ISqlListSplitter
 {
-    public static List<string> SplitTopLevel(string text, Func<char, bool> isSeparator)
+    public IReadOnlyList<string> SplitTopLevel(string text, Func<char, bool> isSeparator)
     {
         var parts = new List<string>();
         var current = new StringBuilder();
@@ -41,8 +40,7 @@ public static class SqlLiteralList
         return parts;
     }
 
-    /// <summary>Reads a SQL string literal (<c>N'...'</c> or <c>'...'</c>) and returns its text with <c>''</c> turned back into <c>'</c>.</summary>
-    public static string? Unquote(string literal)
+    public string? Unquote(string literal)
     {
         string t = literal.Trim();
         if (t.Length > 0 && (t[0] == 'N' || t[0] == 'n')) t = t[1..];

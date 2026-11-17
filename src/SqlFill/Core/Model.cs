@@ -1,17 +1,8 @@
 using System.Data;
 using System.Globalization;
+using SqlFill.Dialects;
 
 namespace SqlFill.Core;
-
-/// <summary>The database the filled SQL is meant for. Controls how literals are written and how the SQL is read.</summary>
-public enum Dialect
-{
-    MsSql,
-    Postgres,
-    MySql,
-    Sqlite,
-    Oracle,
-}
 
 /// <summary>The kind of log the input comes from.</summary>
 public enum InputFormat
@@ -73,7 +64,8 @@ public sealed class FillException(string message) : Exception(message);
 
 public sealed record FillOptions
 {
-    public Dialect Dialect { get; init; } = Dialect.MsSql;
+    /// <summary>The database the filled SQL is for.</summary>
+    public required ISqlDialect Dialect { get; init; }
 
     public InputFormat From { get; init; } = InputFormat.Auto;
 
@@ -90,39 +82,3 @@ public sealed record FillOptions
     public bool Reformat { get; init; }
 }
 
-public static class Names
-{
-    public static readonly string[] Dialects = ["mssql", "postgres", "mysql", "sqlite", "oracle"];
-
-    public static readonly string[] Formats = ["auto", "nhibernate", "efcore", "sp_executesql", "params"];
-
-    public static Dialect ParseDialect(string text) => text.Trim().ToLowerInvariant() switch
-    {
-        "mssql" or "sqlserver" or "sql-server" or "tsql" or "t-sql" => Dialect.MsSql,
-        "postgres" or "postgresql" or "pg" or "npgsql" => Dialect.Postgres,
-        "mysql" or "mariadb" => Dialect.MySql,
-        "sqlite" => Dialect.Sqlite,
-        "oracle" => Dialect.Oracle,
-        _ => throw new FillException($"Unknown dialect '{text}'. Use one of: {string.Join(", ", Dialects)}."),
-    };
-
-    public static InputFormat ParseFormat(string text) => text.Trim().ToLowerInvariant() switch
-    {
-        "auto" => InputFormat.Auto,
-        "nhibernate" or "nh" => InputFormat.NHibernate,
-        "efcore" or "ef" or "ef-core" => InputFormat.EfCore,
-        "sp_executesql" or "sp-executesql" or "sp" or "profiler" => InputFormat.SpExecuteSql,
-        "params" => InputFormat.Params,
-        _ => throw new FillException($"Unknown input format '{text}'. Use one of: {string.Join(", ", Formats)}."),
-    };
-
-    public static string Display(Dialect dialect) => dialect switch
-    {
-        Dialect.MsSql => "mssql",
-        Dialect.Postgres => "postgres",
-        Dialect.MySql => "mysql",
-        Dialect.Sqlite => "sqlite",
-        Dialect.Oracle => "oracle",
-        _ => dialect.ToString(),
-    };
-}

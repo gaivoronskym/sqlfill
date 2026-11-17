@@ -1,6 +1,7 @@
 namespace SqlFill.Output;
 
-public static class SqlKeywords
+/// <summary>Common keywords across SQL Server, PostgreSQL, MySQL, SQLite and Oracle.</summary>
+public sealed class SqlKeywords : ISqlKeywords
 {
     private static readonly HashSet<string> Keywords = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -14,5 +15,5 @@ public static class SqlKeywords
         "TRUE", "TRUNCATE", "UNION", "UNIQUE", "UPDATE", "USING", "VALUES", "VIEW", "WHEN", "WHERE", "WHILE", "WITH",
     };
 
-    public static bool IsKeyword(string word) => Keywords.Contains(word);
+    public bool IsKeyword(string word) => Keywords.Contains(word);
 }

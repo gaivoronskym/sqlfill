@@ -51,14 +51,6 @@ public sealed class Terminal
     /// <summary>Styled writer for standard error (messages, warnings, errors).</summary>
     public IAnsiConsole Err { get; }
 
-    public static ColorMode ParseColorMode(string? text) => text?.Trim().ToLowerInvariant() switch
-    {
-        null or "" or "auto" => ColorMode.Auto,
-        "always" or "yes" or "on" => ColorMode.Always,
-        "never" or "no" or "off" => ColorMode.Never,
-        _ => throw new FillException($"Unknown colour setting '{text}'. Use auto, always or never."),
-    };
-
     public void Warning(string message) =>
         Err.MarkupLine($"[yellow]⚠ {Markup.Escape(message)}[/]");
 
